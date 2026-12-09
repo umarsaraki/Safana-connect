@@ -202,7 +202,7 @@ route("PUT","/banners",async c=>{bnr(c);const b=await body(c.req),sl=(Array.isAr
 route("GET","/admin/stats",async c=>{adm(c);const n=async s=>(await q(c,s).first()).n;
   return J({users:await n("SELECT COUNT(*) n FROM users"),posts:await n("SELECT COUNT(*) n FROM posts"),reports:await n("SELECT COUNT(*) n FROM reports WHERE resolved=0")+await n("SELECT COUNT(*) n FROM chat_reports WHERE status='open'"),requests:await n("SELECT COUNT(*) n FROM form_requests WHERE status IN ('Pending','Under Review')"),stories:await n("SELECT COUNT(*) n FROM stories")})});
 route("GET","/admin/users",async c=>{adm(c);const s="%"+str(c.url.searchParams.get("q"),60).toLowerCase().replace(/[%_]/g,"")+"%";
-  return J({users:(await q(c,`SELECT ${UC},u.email,u.phone,u.created_at ca FROM users u WHERE LOWER(u.name) LIKE ?1 OR u.username LIKE ?1 OR LOWER(u.email) LIKE ?1 OR u.phone LIKE ?1 ORDER BY u.created_at DESC LIMIT 100`,s).all()).results.map(r=>({...uo(r),email:r.email,phone:r.phone||"",joined:r.ca,adj:r.fa}))})});
+  return J({users:(await q(c,`SELECT ${UC},u.email,u.phone,u.created_at ca FROM users u WHERE (LOWER(u.name) LIKE ?1 OR u.username LIKE ?1 OR LOWER(u.email) LIKE ?1 OR u.phone LIKE ?1) AND (?2=0 OR u.is_manager=1) ORDER BY u.created_at DESC LIMIT 100`,s,c.url.searchParams.get("manager")==="1"?1:0).all()).results.map(r=>({...uo(r),email:r.email,phone:r.phone||"",joined:r.ca,adj:r.fa}))})});
 route("PATCH","/admin/users/([^/]+)",async c=>{
   const me_=adm(c),id=c.p[0],b=await body(c.req),t=await q(c,"SELECT id FROM users WHERE id=?",id).first();if(!t)return J({error:"Not found"},404);
   const s=[],v=[],set=(k,x)=>{s.push(k+"=?");v.push(x)};
