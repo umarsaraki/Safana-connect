@@ -172,6 +172,43 @@ nav.main button.on{border-bottom-color:var(--g7)}
 .pa button.lk{color:var(--g7)}.pa button.lk svg{fill:currentColor;fill-opacity:.18}
 /* phones: rounded cards with breathing room */
 @media(max-width:799px){main{padding:10px 12px 14px;gap:12px}.card{border-radius:var(--r);box-shadow:var(--sh);border:1px solid var(--line)}}
+/* blue tick (only for people the Admin chooses) and Official label */
+.tick{display:inline-flex;vertical-align:-3px;margin-left:4px}.tick svg{width:17px;height:17px}
+.offl{font-size:11px;font-weight:800;color:#7a5d00;background:#fdf3d0;border-radius:99px;padding:1px 8px;vertical-align:1px;margin-left:4px}
+/* profile */
+.pfc{padding:0;overflow:hidden}
+.pcov{height:150px;background:linear-gradient(135deg,var(--g9),var(--g7) 65%,#5b8cff) center/cover no-repeat;position:relative}
+.pchg{position:absolute;left:12px;top:12px;border:0;border-radius:99px;background:rgba(0,0,0,.45);color:#fff;font-weight:700;padding:7px 12px;font-size:13px}
+.pbody{padding:0 14px 14px}
+.pav{margin-top:-50px;width:100px;height:100px;border-radius:50%;border:4px solid var(--card);background:var(--card);overflow:hidden}
+.pav .av{width:100%;height:100%;font-size:40px}.pav .av img{width:100%;height:100%;object-fit:cover}
+.pname{margin:8px 0 0;font-size:22px;display:flex;align-items:center;flex-wrap:wrap}
+.pbio{margin:8px 0 0;line-height:1.4}
+.pill{display:inline-block;margin-top:8px;background:var(--g1);color:var(--g7);font-weight:700;font-size:13px;border-radius:99px;padding:4px 12px}
+.pst{display:flex;gap:8px;margin:14px 0 10px}
+.pst>*{flex:1;background:var(--g1);border:0;border-radius:12px;padding:10px 4px;text-align:center;color:var(--ink);font:inherit}
+.pst b{display:block;font-size:19px}.pst small{color:var(--mut);font-size:12px}
+.pact .btn{flex:1;min-width:0}
+.pmenu{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.pmenu button{display:flex;flex-direction:column;align-items:center;gap:4px;background:var(--g1);border:0;border-radius:12px;padding:12px 4px;color:var(--ink);font:inherit;font-size:13px;font-weight:600;text-align:center}
+.pmenu button span{font-size:20px}.pmenu .lo0{color:var(--red)}
+.ptabs{display:flex;gap:6px;overflow-x:auto;padding:6px;-webkit-overflow-scrolling:touch}
+.ptabs button{flex:none;border:0;background:none;padding:10px 16px;border-radius:12px;font-weight:700;color:var(--mut);font:inherit;font-weight:700}
+.ptabs button.on{background:var(--g1);color:var(--g7)}
+.sc3{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
+.scx{border-radius:14px;padding:12px 10px;display:flex;flex-direction:column;gap:2px;border:1px solid var(--line)}
+.scx span{font-size:20px}.scx small{color:var(--mut);font-size:11.5px;line-height:1.2}.scx b{font-size:20px}
+.scx.sl{background:rgba(239,68,68,.10)}.scx.sc{background:rgba(124,58,237,.10)}.scx.ss{background:rgba(22,163,74,.10)}
+.pmeta{display:flex;flex-wrap:wrap;gap:6px 16px;color:var(--mut)}
+.pph{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}.pph img{width:100%;aspect-ratio:1/1;object-fit:cover;border-radius:10px;cursor:pointer}
+.hh2{display:flex;align-items:center;margin-bottom:8px}.hh2 h3{flex:1;margin:0}
+/* admin panel: a dashboard of sections, each opens as its own page */
+.pgrid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.ps{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:4px;text-align:left;background:var(--card);border:1px solid var(--line);border-radius:var(--r);padding:14px;box-shadow:var(--sh);color:var(--ink);min-height:112px;font:inherit}
+.ps .pi{width:42px;height:42px;border-radius:12px;background:var(--g1);display:grid;place-items:center;font-size:22px;margin-bottom:2px}
+.ps b{font-size:15px}.ps small{color:var(--mut);font-size:12.5px;line-height:1.25}
+.ps .pb{position:absolute;top:10px;right:10px;background:var(--red);color:#fff;border-radius:99px;font-size:12px;font-weight:800;padding:1px 8px}
+@media(min-width:800px){.pgrid{grid-template-columns:repeat(3,minmax(0,1fr))}.pcov{height:220px}}
 </style>
 </head>
 <body>
@@ -215,6 +252,7 @@ const S={booting:location.protocol!=="file:",aterms:null,am:"login",hub:null,pen
  meeting:null,notes:[],
  logs:[],reports:[]};
 const U=id=>S.users[id]||{name:"Unknown",user:"?"};
+const TICK='<svg viewBox="0 0 24 24" width="17" height="17" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#1d9bf0"/><path d="M7 12.5l3.2 3.2L17 9" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 const av=(u,z)=>`<div class="av" ${z&&u.avatar?`data-zoom="${esc(u.avatar)}" role="button" tabindex="0" aria-label="View picture"`:""}>${u.avatar?`<img alt="" src="${esc(u.avatar)}">`:esc(u.name[0])}</div>`;
 const log=a=>S.logs.unshift({a,by:S.role,t:Date.now()});
 function toast(m){const t=$("#toast");t.innerHTML=`<div class="toast" role="status">${esc(m)}</div>`;setTimeout(()=>t.innerHTML="",2400)}
@@ -242,7 +280,7 @@ const fillForm=r=>`<div class="card" style="border-color:var(--g5)"><h3>Full for
 function comments(p){return `<div class="cms">${p.cm.map((c,i)=>{if(S.cfg.restricted.includes(c.a)||S.cfg.blocked.includes(c.a))return"";const cu=U(c.a),ro=S.reply===p.id+":"+i;return `<div class="cmt">${av(cu)}<div style="flex:1;min-width:0"><div class="bub"><b>${esc(cu.name)}</b><div>${mt(c.txt)}</div></div><div class="mut" style="margin:2px 8px">${ago(c.t||p.t)} · <a href="#" data-reply="${i}">Reply</a></div>${(c.rep||[]).map(r=>{const ru=U(r.a);return `<div class="cmt">${av(ru)}<div class="bub"><b>${esc(ru.name)}</b><div>${mt(r.txt)}</div></div></div>`}).join("")}${ro?`<div class="cin"><input id="ri${p.id}" maxlength="500" value="@${esc(cu.user)} " placeholder="Reply to ${esc(cu.name)}" aria-label="Reply"><button class="btn sm" data-sendr="${i}">Send</button></div>`:""}</div></div>`}).join("")}<div class="cin">${av(ME)}<input id="ci${p.id}" maxlength="500" placeholder="Write a comment" aria-label="Write a comment"><button class="btn sm" data-sendc="1">Send</button></div></div>`}
 function post(p){const u=U(p.a),n=p.base+p.likes.size,lk=p.likes.has("me"),f=S.following.has(u.id),nc=p.cm.reduce((t,c)=>t+1+(c.rep||[]).length,0),ns=p.sh?p.sh.size:0,saved=S.saved.has(p.id),own=p.a==="me",hasImg=p.img||(p.media&&p.media.some(m=>m.kind==="image")),off=p.official||S.official.includes(p),vws=S.user&&(own||S.role==="admin")&&p.views?p.views.post:0;
  const txt=p.txt?(p.bg&&BGS[p.bg]?`<div class="bgpost" style="${bgCss(p.bg)};font-size:${p.txt.length<60?32:p.txt.length<130?26:22}px">${mt(p.txt)}</div>`:`<p class="pt">${mt(p.txt)}</p>`):"";
- return `<article class="card post" data-p="${p.id}"><div class="ph"><div data-prof="${u.id}" role="link" tabindex="0" style="cursor:pointer">${av(u)}</div><div class="sp pn"><a href="#" data-prof="${u.id}" style="color:inherit;text-decoration:none"><b>${esc(u.name)}</b></a>${u.verified||off?' <span class="ver" title="Official account">✔ Official</span>':""}<div class="mut">@${esc(u.user)} · ${ago(p.t)} · 🌍</div></div>${!own&&u.id!=="me"?`<button class="fb ${f?"on":""}" data-fol="${u.id}">${f?"Following":"+ Follow"}</button>`:""}<button class="dots" data-a="menu" aria-label="More options" aria-expanded="${S.menu===p.id}">⋯</button></div>
+ return `<article class="card post" data-p="${p.id}"><div class="ph"><div data-prof="${u.id}" role="link" tabindex="0" style="cursor:pointer">${av(u)}</div><div class="sp pn"><a href="#" data-prof="${u.id}" style="color:inherit;text-decoration:none"><b>${esc(u.name)}</b></a>${u.verified?' <span class="tick" title="Verified by Safana Connect">'+TICK+'</span>':""}${off?' <span class="offl">Official</span>':""}<div class="mut">@${esc(u.user)} · ${ago(p.t)} · 🌍</div></div>${!own&&u.id!=="me"?`<button class="fb ${f?"on":""}" data-fol="${u.id}">${f?"Following":"+ Follow"}</button>`:""}<button class="dots" data-a="menu" aria-label="More options" aria-expanded="${S.menu===p.id}">⋯</button></div>
  ${S.menu===p.id?`<div class="menu"><button data-a="save">${saved?"★ Unsave post":"☆ Save post"}</button>${hasImg?'<button data-a="dl">⬇ Download picture</button>':""}${S.user&&(own||S.role==="admin")?'<button data-a="del">🗑 Delete post</button>':""}${own?"":'<button data-a="rep">⚑ Report post</button>'}</div>`:""}
  ${txt}${(p.img||(p.media&&p.media.length))?(S.cfg.ds&&!S.ld.has(p.id)?`<button class="btn alt sm" data-ld="${p.id}" style="margin:8px 14px">Load media</button>`:mediaHtml(p)):""}
  ${n||nc||ns||vws?`<div class="pc">${n?`<a href="#" data-who="likes"><span class="rxi"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 9V5a3 3 0 00-3-3l-4 9v11h11.28a2 2 0 002-1.7l1.38-9a2 2 0 00-2-2.3zM7 22H4a2 2 0 01-2-2v-7a2 2 0 012-2h3"/></svg></span>${fmt(n)}</a>`:""}<span class="sp"></span>${vws?`<span>👁 ${fmt(vws)}</span> · `:""}${nc?`<span data-a="cm" role="button" tabindex="0" style="cursor:pointer">${fmt(nc)} comment${nc>1?"s":""}</span>`:""}${nc&&ns?" · ":""}${ns?`<a href="#" data-who="shares">${fmt(ns)} share${ns>1?"s":""}</a>`:""}</div>`:""}
@@ -328,7 +366,7 @@ const toBottom=()=>setTimeout(()=>{const l=$("#ml");if(l)l.scrollTop=l.scrollHei
 async function upload(dataUrl,scope,conv){const b=await(await fetch(dataUrl)).blob(),fd=new FormData();fd.append("file",b,"image.jpg");return api("POST","/media?scope="+scope+"&conv="+(conv||""),fd)}
 async function syncProfile(t){if(!S.user)return;try{const b={name:ME.name,username:ME.user,bio:ME.bio,location:ME.loc};for(const k of["avatar","cover"])if(t[k]&&t[k].startsWith("data:")){const r=await upload(t[k],"avatar");b[k+"_key"]=r.key;ME[k]=r.url}await api("PATCH","/account",b)}catch(e){toast(e.message||"Could not save your profile to the server")}}
 function resetData(){Object.assign(ME,{name:"",user:"",bio:"",loc:"",avatar:"",cover:"",email:"",phone:"",emailOk:false,phoneOk:false,followers:0,following:0});
- Object.assign(S,{saList:undefined,hmMarket:undefined,mkv:null,mk:null,_mkh:0,mgr:false,users:{me:ME},following:new Set(),saved:new Set(),posts:[],official:[],reqs:[],notes:[],projects:[],slides:[],stories:[],savedPosts:[],reels:[],profPosts:[],admPosts:[],admUsers:null,admRep:null,admSupport:null,admStats:null,sres:[],single:null,chat:[],hub:null,panel:null,sub:null,cat:null,au:null,ap:null,fillId:null,open:new Set(),reply:null,tab:"home",rk:{},cfg:{...DEF}});
+ Object.assign(S,{pstack:[],_pk:null,_ps:null,_home:null,psec:null,pstat:undefined,pmk:undefined,pk:undefined,ptab:"posts",saList:undefined,hmMarket:undefined,mkv:null,mk:null,_mkh:0,mgr:false,users:{me:ME},following:new Set(),saved:new Set(),posts:[],official:[],reqs:[],notes:[],projects:[],slides:[],stories:[],savedPosts:[],reels:[],profPosts:[],admPosts:[],admUsers:null,admRep:null,admSupport:null,admStats:null,sres:[],single:null,chat:[],hub:null,panel:null,sub:null,cat:null,au:null,ap:null,fillId:null,open:new Set(),reply:null,tab:"home",rk:{},cfg:{...DEF}});
  Object.assign(HC,{convs:[],pub:[],msgs:{},otherRead:{},up:0,logs:[],pubUnread:0,err:""})}
 function setUser(u){resetData();S.user=u;S.role=u.role;S.mgr=!!u.manager;Object.assign(ME,{name:u.name,user:u.user,bio:u.bio,loc:u.loc,avatar:u.avatar,cover:u.cover,email:u.email,phone:u.phone,followers:u.followers||0,following:u.following||0});S.cfg={...DEF,...(u.settings||{})};applyCfg();connectWS()}
 async function boot(){if(location.protocol==="file:")return;try{const r=await fetch("/api/me",{credentials:"same-origin"});if(!(r.headers.get("content-type")||"").includes("json")){S.booting=false;render();return}S.apiOn=true;try{localStorage.removeItem("sc_state_v2");localStorage.removeItem("sc_state_v1")}catch(e){}if(r.ok){const d=await r.json();setUser(d.user);HC.up=d.unread.private;await hydrate();restoreView()}}catch(e){}S.booting=false;if(S.apiOn){HC.convs=[];HC.pub=[]}badge();render()}
@@ -585,7 +623,7 @@ function bindSrv(){
  on("[data-bi]",e=>e.onchange=async()=>{const f=e.files[0];if(!f)return;try{const r=await uploadAny({kind:"image",data:await imgData(f)}),sl=S.slides[+e.dataset.bi];sl.img=r.url;sl.key=r.key;toast("Image added. Tap Save and preview.")}catch(err){toast(err.message)}});
  b("#bs",async()=>{S.delay=Math.max(2,+$("#bd").value||5);on("[data-bt]",e=>S.slides[+e.dataset.bt].t=e.value.slice(0,80));on("[data-bdsc]",e=>S.slides[+e.dataset.bdsc].d=e.value.slice(0,200));on("[data-bb]",e=>S.slides[+e.dataset.bb].b=e.value.slice(0,30));on("[data-bo]",e=>S.slides[+e.dataset.bo].on=e.checked);
   try{await api("PUT","/banners",{slides:S.slides.map(sl=>({t:sl.t,d:sl.d,b:sl.b,on:sl.on,sec:S.delay,key:sl.key||""}))});toast("Banner saved");S.panel=null;S.tab="home";await hydrate()}catch(e){toast(e.message)}});
- b("#uSave",async()=>{const id=S.au,g=i=>$(i).value.trim(),body={name:g("#ue_n"),username:g("#ue_u").toLowerCase(),email:g("#ue_e"),bio:g("#ue_b"),location:g("#ue_l"),followers:+$("#ue_f").value||0,status:$("#ue_s").checked?"suspended":"active"},r=$("#ue_r");if(r)body.role=r.value;const mg=$("#ue_m");if(mg)body.manager=mg.checked;
+ b("#uSave",async()=>{const id=S.au,g=i=>$(i).value.trim(),body={name:g("#ue_n"),username:g("#ue_u").toLowerCase(),email:g("#ue_e"),bio:g("#ue_b"),location:g("#ue_l"),followers:+$("#ue_f").value||0,status:$("#ue_s").checked?"suspended":"active"},r=$("#ue_r");if(r)body.role=r.value;const mg=$("#ue_m");if(mg)body.manager=mg.checked;const vf=$("#ue_v");if(vf)body.verified=vf.checked;
   try{await api("PATCH","/admin/users/"+(id==="me"?S.user.id:id),body);toast("User updated");S.au=null;await loadAdm()}catch(e){toast(e.message)}});
  b("#uDel",async()=>{const id=S.au;if(!await askConfirm("Delete this user and everything they posted?","Delete",true))return;try{await api("DELETE","/admin/users/"+id);delete S.users[id];S.au=null;toast("User deleted");await loadAdm()}catch(e){toast(e.message)}});
  b("#pSave",async()=>{const t=$("#pe_t").value.trim();if(!t)return toast("Post text cannot be empty");try{await api("PATCH","/admin/posts/"+S.ap,{body:t,likes_adjust:+$("#pe_l").value||0});S.ap=null;toast("Post updated");await hydrate();await loadAdm()}catch(e){toast(e.message)}});
@@ -653,12 +691,36 @@ setInterval(flushViews,4000);
 const vio=new IntersectionObserver(es=>es.forEach(x=>{const el=x.target,id=+el.dataset.p;if(x.isIntersecting&&x.intersectionRatio>=.6){if(!vtimers.has(el))vtimers.set(el,setTimeout(()=>queueView("posts",id),1200))}else{clearTimeout(vtimers.get(el));vtimers.delete(el)}}),{threshold:[.6]});
 function observePosts(){if(S.user)document.querySelectorAll("article.post[data-p]").forEach(el=>vio.observe(el))}
 /* ===== keep your place: the Back button and refresh ===== */
-const depth=()=>(S.hub?(S.hub.v==="list"?1:2):0)+(S.mkv==="menu"?1:S.mkv?2+((S.mk&&S.mk.st)?S.mk.st.length:0):0)+(S.panel?1:0)+(S.sub?1+((S.cat||S.pol!==null)?1:0):0)+(S.tab!=="home"?1:0)+($("#sheet").innerHTML?1:0)+($("#viewer").innerHTML?1:0)+($("#dialog").innerHTML?1:0);
-function syncDepth(){const d=depth(),o=S._d||0;if(d>o){for(let i=0;i<d-o;i++)history.pushState({sc:1},"")}else if(d<o&&!S._fromPop){S._ign=true;history.go(-(o-d))}S._d=d}
-function closeTop(){if($("#dialog").innerHTML)return dlgClose($("#dtx")?null:false);if($("#sheet").innerHTML){closeSheet();if($("#viewer .st")&&S.sp)openStory(S.sp.gi,S.sp.ii);return}if($("#viewer").innerHTML)return closeViewer();
- if(S.hub){S.hub=S.hub.v==="list"?null:{v:"list"};return render()}if(S.panel){S.panel=null;return render()}if(S.mkv&&window.MK)return MK.back();
- if(S.sub){if(S.cat)S.cat=null;else if(S.pol!==null)S.pol=null;else S.sub=null;return render()}if(S.tab!=="home"){S.tab="home";return render()}}
-addEventListener("popstate",()=>{if(S._ign){S._ign=false;return}S._fromPop=true;closeTop();syncDepth();S._fromPop=false});
+/* ===== Back button: a real page history, like Facebook. Every screen you open is remembered; Back returns to the one you came from. ===== */
+S.pstack=S.pstack||[];if(S._pk===undefined)S._pk=null;
+const ownP=o=>!o.profileId||o.profileId==="me"||(S.user&&o.profileId===S.user.id);
+const keyOf=o=>[o.tab,o.sub,o.cat,o.pol,o.panel,o.psec,o.au,o.ap,o.hub&&o.hub.v,o.hub&&o.hub.id,o.mkv,o.mkv==="market"&&o.mk?o.mk.v+":"+o.mk.st.length:"",o.tab==="profile"?o.profileId:"",o.single&&o.single.id,o.fillId].join("|");
+const isRoot=o=>!(o.sub||o.panel||o.hub||o.mkv||o.single||o.fillId)&&!(o.tab==="profile"&&!ownP(o));
+const snap=()=>{const o={tab:S.tab,sub:S.sub,cat:S.cat,pol:S.pol,panel:S.panel,psec:S.psec,au:S.au,ap:S.ap,hub:S.hub&&{...S.hub},mkv:S.mkv,single:S.single,profileId:S.profileId,fillId:S.fillId,mk:S.mk?{v:S.mk.v,st:[...S.mk.st],d:S.mk.d,inq:S.mk.inq,gi:S.mk.gi}:null,y:0};o.key=keyOf(o);o.root=isRoot(o);return o};
+const overlays=()=>($("#sheet").innerHTML?1:0)+($("#viewer").innerHTML?1:0)+($("#dialog").innerHTML?1:0);
+const depth=()=>S.pstack.length+overlays();
+function trackPage(){const cur=snap();
+  if(S._restoring||S._pk===null){S._pk=cur.key;S._ps=cur;return}
+  if(cur.key===S._pk)return;
+  const top=S.pstack[S.pstack.length-1];
+  if(S._ps&&S._ps.root&&S._ps.tab==="home")S._home=S._ps;
+  if(top&&top.key===cur.key)S.pstack.pop();
+  else if(cur.root)S.pstack=cur.tab==="home"?[]:[S._home||{tab:"home",key:keyOf({tab:"home"}),y:0,root:true}];
+  else S.pstack.push(S._ps);
+  S._pk=cur.key;S._ps=cur}
+function syncDepth(){trackPage();const d=depth(),o=S._d||0;
+  if(d>o){let n=d-o;const k=Math.min(S._goN||0,n);S._goN=(S._goN||0)-k;n-=k;for(let i=0;i<n;i++)history.pushState({sc:1},"")} /* an entry that was about to be removed is simply kept */
+  else if(d<o&&!S._fromPop){S._goN=(S._goN||0)+(o-d);if(!S._gq){S._gq=true;queueMicrotask(()=>{S._gq=false;const g=S._goN||0;S._goN=0;if(g>0){S._ign=true;history.go(-g)}})}} /* several screens closed at once: go back once */
+  S._d=d}
+function closeOverlay(){if($("#dialog").innerHTML)return dlgClose($("#dtx")?null:false);if($("#sheet").innerHTML){closeSheet();if($("#viewer .st")&&S.sp)openStory(S.sp.gi,S.sp.ii);return}if($("#viewer").innerHTML)return closeViewer()}
+function restorePage(s){S._restoring=true;S.tab=s.tab;S.sub=s.sub||null;S.cat=s.cat===undefined?null:s.cat;S.pol=s.pol===undefined?null:s.pol;S.panel=s.panel||null;S.psec=s.psec||null;S.au=s.au||null;S.ap=s.ap||null;S.hub=s.hub||null;S.mkv=s.mkv||null;S.single=s.single||null;if(s.profileId!==undefined)S.profileId=s.profileId;S.fillId=s.fillId||null;
+  if(s.mk&&S.mk){S.mk.v=s.mk.v;S.mk.st=[...s.mk.st];S.mk.d=s.mk.d;S.mk.inq=s.mk.inq;S.mk.gi=s.mk.gi||0}
+  render();S._restoring=false;requestAnimationFrame(()=>scrollTo(0,s.y||0))}
+addEventListener("popstate",()=>{if(S._ign){S._ign=false;return}
+  if((S._d||0)>depth()){S._d--;return}
+  S._fromPop=true;if(overlays())closeOverlay();else if(S.pstack.length)restorePage(S.pstack.pop());syncDepth();S._fromPop=false});
+try{["#sheet","#viewer","#dialog"].forEach(q=>{const e=$(q);if(e)new MutationObserver(()=>syncDepth()).observe(e,{childList:true})})}catch(e){}
+addEventListener("scroll",()=>{if(S._ps)S._ps.y=scrollY},{passive:true});
 ["#sheet","#viewer","#dialog"].forEach(i=>new MutationObserver(syncDepth).observe($(i),{childList:true}));
 function restoreView(){try{const v=JSON.parse(sessionStorage.getItem("sc_view")||"null");if(!v||!S.user)return;S.tab=["home","chairman","request","projects","profile"].includes(v.t)?v.t:"home";S.sub=v.s||null;S.cat=v.c||null;S.pol=v.p===undefined?null:v.p;S.profileId=v.i||"me";if(S.tab==="profile"){loadMine();if(S.profileId!=="me")goProfile(S.profileId)}}catch(e){}}
 const findU=n=>Object.values(S.users).find(y=>y.user===n.toLowerCase());
@@ -677,7 +739,8 @@ function subPage(){
  <h3 style="margin-top:14px">FAQs</h3><details><summary>Who can see my saved posts?</summary><p>Only you.</p></details><details><summary>How long do support messages last?</summary><p>24 hours, then they are deleted permanently.</p></details><details><summary>Why was my request rejected?</summary><p>Contact support through Help & Support to ask.</p></details>
  <h3 style="margin-top:14px">Contact</h3><p>${[C.CONTACT_EMAIL&&"Email: "+esc(C.CONTACT_EMAIL),C.CONTACT_PHONE&&"Phone: "+esc(C.CONTACT_PHONE),C.CONTACT_ADDRESS&&"Address: "+esc(C.CONTACT_ADDRESS)].filter(Boolean).join("<br>")||"Use Help &amp; Support to reach the office."}</p><p class="mut">Version ${VERSION}. Built for Safana Local Government Area.</p></div>`}
  return ""}
-function profile(){const u=U(S.profileId),mine=u.id==="me",fl=S.following.has(u.id);
+function profile(){return window.HP?HP.page():profileOld()}
+function profileOld(){const u=U(S.profileId),mine=u.id==="me",fl=S.following.has(u.id);
  const head=`<div class="card"><div class="cover" ${u.cover?`data-zoom="${esc(u.cover)}"`:""} style="${u.cover?`background-image:url('${esc(u.cover)}');background-size:cover;background-position:center`:""}"></div><div class="row big" style="margin-top:-42px">${av(u,1)}<div class="sp" style="padding-top:30px"><h2>${esc(u.name)}</h2><div class="mut">@${esc(u.user)}${u.loc?" · "+esc(u.loc):""}</div></div></div>
  <p>${esc(u.bio)}</p><div class="row">${S.user?`${u.postsCount!==undefined?`<b>${fmt(u.postsCount)}</b> posts · `:""}<button class="lk2" data-conn="followers:${u.id}"><b>${fmt(u.followers)}</b> followers</button> · <button class="lk2" data-conn="following:${u.id}"><b>${fmt(u.following)}</b> following</button>`:`<b>${fmt(u.followers+(fl&&!mine?1:0))}</b> followers · <b>${fmt(mine?S.following.size:u.following)}</b> following`}<span class="sp"></span>${mine?"":`<button class="btn ${fl?"alt":""}" data-fol="${u.id}">${fl?"Following":"Follow"}</button><button class="btn alt" data-chat="${u.id}">Chat</button><button class="btn alt" data-blk="${u.id}">Block</button>`}</div></div>`;
  if(!mine)return head+((S.user?(S.profPosts||[]):[...S.posts,...S.official].filter(p=>p.a===u.id)).map(p=>post(p)).join("")||'<div class="card empty">Nothing here yet.</div>');
@@ -699,18 +762,26 @@ function panel(){const adm=S.panel==="admin",pend=S.reqs.filter(r=>r.st===(adm?"
  const ue=S.au&&S.users[S.au];
  const usr=ue?`<div class="card"><button class="btn alt sm" id="uBack">← All users</button><div class="row" style="margin-top:8px">${av(ue)}<div><h3>${esc(ue.name)}</h3><div class="mut">@${esc(ue.user)} · ${ual.filter(p=>p.a===ue.id).length} posts</div></div></div>
  <label for="ue_n">Display name</label><input id="ue_n" maxlength="60" value="${esc(ue.name)}"><label for="ue_u">Username</label><input id="ue_u" maxlength="30" value="${esc(ue.user)}"><label for="ue_e">Email</label><input id="ue_e" type="email" maxlength="120" value="${esc(ue.email||"")}"><label for="ue_b">Bio</label><textarea id="ue_b" rows="2" maxlength="200">${esc(ue.bio||"")}</textarea><label for="ue_l">Location</label><input id="ue_l" maxlength="80" value="${esc(ue.loc||"")}"><div class="grid" style="grid-template-columns:1fr 1fr"><div><label for="ue_f">Followers</label><input id="ue_f" type="number" min="0" value="${ue.followers}"></div><div><label for="ue_g">Following</label><input id="ue_g" type="number" min="0" value="${ue.following}"></div></div>
- ${S.user&&ue.id!=="me"?`<label for="ue_r">Role</label><select id="ue_r">${["user","chairman","admin"].map(r=>`<option value="${r}" ${ue.role===r?"selected":""}>${r==="user"?"Resident":r[0].toUpperCase()+r.slice(1)}</option>`).join("")}</select>`:""}${S.user&&ue.id!=="me"?`<label class="row" style="font-weight:500"><input id="ue_m" type="checkbox" ${ue.manager?"checked":""} style="width:22px;height:22px"> Super Admin (can only manage Projects and the Homepage banner)</label>`:""}<label class="row" style="font-weight:500"><input id="ue_s" type="checkbox" ${ue.suspended?"checked":""} style="width:22px;height:22px"> Suspended (posts hidden from the feed)</label>
+ ${S.user&&ue.id!=="me"?`<label for="ue_r">Role</label><select id="ue_r">${["user","chairman","admin"].map(r=>`<option value="${r}" ${ue.role===r?"selected":""}>${r==="user"?"Resident":r[0].toUpperCase()+r.slice(1)}</option>`).join("")}</select>`:""}${S.user&&ue.id!=="me"?`<label class="row" style="font-weight:500"><input id="ue_m" type="checkbox" ${ue.manager?"checked":""} style="width:22px;height:22px"> Super Admin (can only manage Projects and the Homepage banner)</label>`:""}${S.user?`<label class="row" style="font-weight:500"><input id="ue_v" type="checkbox" ${ue.verified?"checked":""} style="width:22px;height:22px"> Blue tick (verified)</label>`:""}<label class="row" style="font-weight:500"><input id="ue_s" type="checkbox" ${ue.suspended?"checked":""} style="width:22px;height:22px"> Suspended (posts hidden from the feed)</label>
  <div class="row" style="margin-top:10px"><button class="btn" id="uSave">Save changes</button>${["me","chair"].includes(ue.id)?"":'<button class="btn red" id="uDel">Delete user</button>'}</div>
  <h3 style="margin-top:14px">Posts by this user</h3>${ual.filter(p=>p.a===ue.id).map(p=>`<button class="mi" data-ap="${p.id}"><span class="sp">${esc(p.txt.slice(0,60))}</span>›</button>`).join("")||'<div class="empty">No posts.</div>'}</div>`
  :`<div class="card"><h3>Users</h3><b>Total users: ${fmt(Object.keys(S.users).length)}</b><input id="aq" type="search" placeholder="Search users by name, username or email" aria-label="Search users" value="${esc(S.aq)}" style="margin:8px 0">${Object.values(S.users).filter(u=>!S.aq||(u.name+" "+u.user+" "+(u.email||"")).toLowerCase().includes(S.aq.toLowerCase())).map(u=>`<button class="mi" data-au="${u.id}" style="padding:10px 4px">${av(u)}<span><b>${esc(u.name)}</b><div class="mut">@${esc(u.user)} · ${ual.filter(p=>p.a===u.id).length} posts · ${fmt(u.followers)} followers</div></span><span class="sp"></span>›</button>`).join("")||'<div class="empty">No users match.</div>'}</div>`;
  const lg=`<div class="card"><h3>Activity log</h3>${S.logs.slice(0,15).map(l=>`<div class="mut">${new Date(l.t).toLocaleTimeString()} · ${l.by} · ${esc(l.a)}</div>`).join("")||'<div class="empty">No activity yet.</div>'}</div>`;
- if(S.panel==="manager")return `<div class="row"><button class="btn alt sm" data-panel="">← Back</button><h2>Super Admin panel</h2></div><p class="mut">You can add and edit Projects and the Homepage banner. Projects you add show no author name.</p>${proj}${ban}`;
- return `<div class="row"><button class="btn alt sm" data-panel="">← Back</button><h2>${adm?"Admin":"Chairman"} panel</h2></div>${stats}${reqs}${adm?(window.HM?HM.saCard():"")+bc+(S.user?suppSrv()+repSrv():supp)+ban+usr+mod+proj+(S.user?'<div class="card"><h3>Marketplace</h3><p class="mut">Review listings and reports, manage categories and moderation.</p><button class="btn" data-mkadmin>Manage Marketplace</button></div>':"")+meet+(S.user?"":lg):`<div class="card"><h3>Official announcement</h3>${offComposer()}</div>`+proj+meet}`}
+ const sec=(S.panel==="manager"?[["projects","🏗️","Projects","Add and update projects",proj],["banner","🖼️","Homepage banner","Slides shown on the Home page",ban]]
+  :adm?[["requests","📄","Requests","First review of resident requests",reqs,pend.length],["posts","📝","Posts","Review, edit or remove posts",mod],["users","👥","Users","Find residents, suspend, edit",usr],
+    ["reports","🚩","Reports","Reports from residents",S.user?repSrv():"",S.user&&S.admStats?S.admStats.reports:0],["support","💬","Support inbox","Private chat with residents",S.user?suppSrv():supp],["notify","🔔","Send notification","Message everyone",bc],
+    ["banner","🖼️","Homepage banner","Slides shown on the Home page",ban],["projects","🏗️","Projects","Add and update projects",proj],["meeting","🎥","Live meeting","Start or end a meeting",meet],
+    ["superadmin","⭐","Super Admin","Choose who manages Projects and the banner",()=>window.HM?HM.saCard():""],["ticks","✔","Blue tick","Choose who gets the blue tick",()=>window.HM?HM.tickCard():""],
+    ["market","🛍️","Marketplace","Listings, reports and categories",null],["log","📋","Activity log","What admins did recently",S.user?"":lg]]
+  :[["requests","📄","Requests","Requests waiting for you",reqs,pend.length],["official","📢","Official announcement","Post as the Chairman",`<div class="card"><h3>Official announcement</h3>${offComposer()}</div>`],["projects","🏗️","Projects","Add and update projects",proj],["meeting","🎥","Live meeting","Start or end a meeting",meet]]).filter(x=>x[0]==="market"?S.user:x[4]!=="");
+ const cur=sec.find(x=>x[0]===S.psec);
+ if(cur)return `<div class="row"><button class="btn alt sm" data-psec="">← Back</button><h2>${cur[2]}</h2></div>${typeof cur[4]==="function"?cur[4]():cur[4]}`;
+ return `<div class="row"><button class="btn alt sm" data-panel="">← Back</button><h2>${adm?"Admin":S.panel==="manager"?"Super Admin":"Chairman"} panel</h2></div>${adm?stats:""}${S.panel==="manager"?'<p class="mut">You can add and edit Projects and the Homepage banner. Projects you add show no author name.</p>':""}<div class="pgrid">${sec.map(([k,i,t,d,x,n])=>`<button class="ps" ${k==="market"?"data-mkadmin":`data-psec="${k}"`}><span class="pi" aria-hidden="true">${i}</span><b>${t}</b><small>${d}</small>${n?`<span class="pb">${n}</span>`:""}</button>`).join("")}</div>`}
 
 function render(){nav();const a=$("#app");a.className=(S.panel||S.hub||S.mkv)?"wide":"";const gate=S.booting||(S.apiOn&&!S.user);document.body.classList.toggle("auth",!!gate);
  if(gate){clearInterval(timer);a.innerHTML=S.booting?'<div style="min-height:70vh;display:grid;place-items:center;color:var(--g7);text-align:center"><div><div class="mark" style="margin:auto">✦</div><h2>Safana Connect</h2><p class="mut">Loading…</p></div></div>':authPage();if(!S.booting)bind();return}
- const _y=scrollY,_t=S._lt===S.tab&&S._lh===!!S.hub&&S._lp===!!S.panel;S._lt=S.tab;S._lh=!!S.hub;S._lp=!!S.panel;
- a.innerHTML=S.hub?hubPage():S.panel?panel():S.mkv&&window.MK?MK.page():({home,chairman,request,projects,profile})[S.tab]();if(_t)scrollTo(0,_y);
+ const _y=scrollY,_k=keyOf(S),_t=_k===S._k0&&!S._restoring;S._k0=_k;
+ a.innerHTML=S.hub?hubPage():S.panel?panel():S.mkv&&window.MK?MK.page():({home,chairman,request,projects,profile})[S.tab]();if(_t)scrollTo(0,_y);else if(!S._restoring)scrollTo(0,0);
  if(S.tab==="home"&&!S.panel)carousel();else clearInterval(timer);bind();observePosts();syncDepth();if(S.user)try{sessionStorage.setItem("sc_view",JSON.stringify({t:S.tab,s:S.sub,c:S.cat,p:S.pol,i:S.profileId}))}catch(e){}clearTimeout(S._pt);S._pt=setTimeout(persist,400)}
 
 function bind(){
@@ -847,7 +918,7 @@ addEventListener("pagehide",persist);
 if(location.protocol==="file:")restore();
 applyCfg();
 
-$("#pn").onclick=()=>{S.mkv=null;S.hub=null;S.panel=S.role==="user"&&S.mgr?"manager":S.role;render();scrollTo(0,0);if(S.user&&S.role==="admin")loadAdm()};$("#lg").onclick=openHub;syncDemo();badge();boot();
+$("#pn").onclick=()=>{S.psec=null;S.mkv=null;S.hub=null;S.panel=S.role==="user"&&S.mgr?"manager":S.role;render();scrollTo(0,0);if(S.user&&S.role==="admin")loadAdm()};$("#lg").onclick=openHub;syncDemo();badge();boot();
 render();
 </script>
 <script id="marketplace">
@@ -1092,33 +1163,77 @@ async function act(a,id,t,m){const L=m.d&&m.d.listing,ni=+id;
 </script>
 <script id="premium-home">
 "use strict";
-/* ===== Home (same content as before, new look) + Super Admin card ===== */
+/* ===== Home, Profile, Admin helpers (Android first) ===== */
 (()=>{
+const money=(n,c)=>{if(n==null)return"";try{return new Intl.NumberFormat(undefined,{style:"currency",currency:c||"NGN",maximumFractionDigits:n%1?2:0}).format(n)}catch(e){return(c||"")+" "+n}};
+const TICKH=()=>'<span class="tick" title="Verified by Safana Connect">'+TICK+'</span>';
+
+/* ---------- Home: banner, stories, search, composer, feed ---------- */
 function heroH(){const on=(S.slides||[]).filter(s=>s.on);if(!on.length)return"";
   return`<div class="hero" role="region" aria-label="Featured"><div id="sl">${on.map((s,i)=>`<div class="slide ${i===0?"on":""} ${s.img?"":"nimg"}">${s.img?`<img class="simg" alt="${esc(s.t)}" src="${esc(s.img)}">`:""}${s.t||s.d||s.b?`<div class="cap">${s.t?`<b>${esc(s.t)}</b>`:""}${s.d?`<span>${esc(s.d)}</span>`:""}${s.b?`<div><button class="btn gold sm">${esc(s.b)}</button></div>`:""}</div>`:""}</div>`).join("")}</div>${on.length>1?`<div class="dots">${on.map((_,i)=>`<b data-dot="${i}" class="${i?"":"on"}"></b>`).join("")}</div>`:""}</div>`}
-
 function home(){const q=S.query.toLowerCase();
   const rk=p=>S.rk[p.id]??=(p.a==="me"&&Date.now()-p.t<3e5?-9:Math.random()-(S.following.has(p.a)?.5:0)-(S.cfg.topics.some(t=>p.txt.toLowerCase().includes(t))?.4:0));
   const list=S.posts.filter(p=>(!q||p.txt.toLowerCase().includes(q))&&!S.cfg.blocked.includes(p.a)&&!S.cfg.muted.includes(p.a)&&!(S.users[p.a]||{}).suspended).sort((a,b)=>rk(a)-rk(b));
   return`${S.newp&&S.user&&!S.single?'<button class="btn newp" data-newp="1">↑ New posts</button>':""}${S.single?`<div class="card"><button class="btn alt sm" data-single="1">← Back to feed</button></div>${post(S.single)}`:""}${q||S.single?"":heroH()}${S.user&&!q&&!S.single?storyBar():""}<div class="card" style="padding:8px"><input id="hq" type="search" placeholder="Search people, usernames or posts" aria-label="Search people and posts" value="${esc(S.query)}"></div>${people(q)}${S.user?composerBar():`<div class="card"><label for="nt" class="sr" style="margin:0">Create a post</label><textarea id="nt" rows="2" maxlength="2000" placeholder="What is happening in Safana?"></textarea><div class="row" style="margin-top:8px"><input type="file" id="nf" accept="image/jpeg,image/png,image/webp" style="width:auto;flex:1" aria-label="Attach image"><button class="btn" id="np">Post</button></div></div>`}
   ${list.length?list.map(p=>post(p)).join(""):'<div class="card empty">No posts match your search. Try a different word or write the first post.</div>'}`}
 
-/* ---- Super Admin card (Admin panel): the Admin picks who is a Super Admin and can remove them at any time ---- */
-const saRow=(u,btn)=>`<div class="row" style="padding:8px 0;border-top:1px solid var(--line)">${av({name:u.name||"?",avatar:u.avatar})}<span class="sp"><b>${esc(u.name)}</b><div class="mut">@${esc(u.user)}</div></span>${btn}</div>`;
-function saList(){const l=S.saList;if(l==null)return'<div class="mut" role="status">Loading…</div>';
-  return l.length?l.map(u=>saRow(u,`<button class="btn sm red" data-sa="rm" data-id="${esc(u.id)}">Remove</button>`)).join(""):'<div class="mut">No Super Admin yet. Search a user below to add one.</div>'}
-function saLoad(){if(S.saList!==undefined)return;S.saList=null;api("GET","/admin/users?q=&manager=1").then(d=>{S.saList=d.users;if(S.panel)render()}).catch(e=>{S.saList=[];toast(e.message)})}
-function saCard(){if(!S.user||S.role!=="admin")return"";saLoad();
-  return`<div class="card" id="sacard"><h3>Super Admin</h3><p class="mut">A Super Admin can only manage <b>Projects</b> and the <b>Homepage banner</b>. Projects they add show no author name. Only you can add or remove a Super Admin.</p><div id="sa_list">${saList()}</div><label for="sa_q">Add a Super Admin</label><input id="sa_q" type="search" maxlength="60" placeholder="Search a user by name, username or email" autocomplete="off"><div id="sa_res"></div></div>`}
+/* ---------- Profile ---------- */
+function pload(id){S.pstat=S.pstat||{};const e=S.pstat[id];if(!S.user||!S.apiOn||e===null||(e&&Date.now()-e.t<6e4))return;S.pstat[id]=null;
+  api("GET","/users/"+id).then(d=>{S.pstat[id]={t:Date.now(),stats:d.user.stats,joined:d.user.joined};if(S.tab==="profile"&&!S.sub)render()}).catch(()=>{S.pstat[id]={t:Date.now()}})}
+function pmk(id){S.pmk=S.pmk||{};if(!S.user||!S.apiOn||S.pmk[id]!==undefined)return;S.pmk[id]=null;
+  api("GET","/market/seller/"+id).then(d=>{S.pmk[id]=d.listings;if(S.tab==="profile"&&S.ptab==="market")render()}).catch(()=>{S.pmk[id]=[]})}
+const lc=l=>`<div class="mkc" role="link" tabindex="0" data-hp="listing" data-id="${l.id}"><div class="ph">${l.img?`<img loading="lazy" alt="" src="${esc(l.img)}">`:"🛍️"}</div><div class="bd"><b class="pr">${esc(money(l.price,l.cur))}</b><div class="ti">${esc(l.title)}</div><div class="mut sm2">📍 ${esc([l.city,l.state].filter(x=>x).join(", ")||"—")}</div></div></div>`;
+function ppage(){const u=U(S.profileId),mine=u.id==="me",fl=S.following.has(u.id),rid=mine&&S.user?S.user.id:u.id;
+  if(S.sub){const t=S.sub==="terms"&&S.pol!==null?"Terms & Policies":S.sub==="settings"&&S.cat?CATS.find(c=>c[0]===S.cat)[2]:MENU.find(m=>m[0]===S.sub)[2];return`<div class="row"><button class="btn alt sm" data-back="1">← Back</button><h2>${t}</h2></div>${subPage()}`}
+  if(S._ptid!==u.id){S._ptid=u.id;S.ptab="posts"}
+  pload(rid);const ps=(S.pstat||{})[rid]||{},stt=ps.stats,tab=S.ptab||"posts";
+  const posts=S.user?(mine?S.myPosts||[]:S.profPosts||[]):[...S.posts,...S.official].filter(p=>p.a===u.id);
+  const imgs=[];posts.forEach(p=>{const m=(p.media||[]).filter(x=>x.kind==="image");m.forEach(x=>imgs.push(x.url));if(!(p.media||[]).length&&p.img)imgs.push(p.img)});
+  const vids=posts.filter(p=>(p.media||[]).some(m=>m.kind==="video")),joined=ps.joined?new Date(ps.joined).toLocaleDateString(undefined,{month:"long",year:"numeric"}):"";
+  const fo=S.user?u.followers:u.followers+(fl&&!mine?1:0),fg=S.user?u.following:(mine?S.following.size:u.following);
+  const head=`<div class="card pfc"><div class="pcov" ${!mine&&u.cover?`data-zoom="${esc(u.cover)}"`:""} style="${u.cover?`background-image:url('${esc(u.cover)}')`:""}">${mine?'<button class="pchg" data-sub="edit">📷 Change cover</button>':""}</div><div class="pbody"><div class="pav">${av(u,1)}</div>
+  <h2 class="pname">${esc(u.name)}${u.verified?TICKH():""}</h2><div class="mut">@${esc(u.user)}${u.loc?" · "+esc(u.loc):""}</div>${u.bio?`<p class="pbio">${esc(u.bio)}</p>`:""}${u.verified?'<div class="pill">✔ Verified user</div>':""}
+  <div class="pst">${S.user?`<button data-conn="followers:${u.id}"><b>${fmt(u.followers)}</b><small>Followers</small></button><button data-conn="following:${u.id}"><b>${fmt(u.following)}</b><small>Following</small></button>`:`<div><b>${fmt(fo)}</b><small>Followers</small></div><div><b>${fmt(fg)}</b><small>Following</small></div>`}${u.postsCount!==undefined?`<div><b>${fmt(u.postsCount)}</b><small>Posts</small></div>`:""}</div>
+  <div class="row pact">${mine?'<button class="btn" data-sub="edit">✎ Edit Profile</button>':`<button class="btn ${fl?"alt":""}" data-fol="${u.id}">${fl?"Following":"Follow"}</button><button class="btn alt" data-chat="${u.id}">Chat</button><button class="btn alt" data-blk="${u.id}">Block</button>`}</div></div></div>`;
+  const menu=mine?`<div class="card"><div class="pmenu">${MENU.map(([k,i,l])=>`<button data-sub="${k}"><span aria-hidden="true">${i}</span>${l}</button>`).join("")}<button id="lo" class="lo0"><span aria-hidden="true">⎋</span>Log Out</button></div></div>`:"";
+  const T=[["posts","Posts"],["videos","Videos"],["photos","Photos"],["market","Marketplace"]];
+  const tabs=`<div class="card ptabs" role="tablist">${T.map(([k,t])=>`<button role="tab" aria-selected="${tab===k}" class="${tab===k?"on":""}" data-hp="tab" data-id="${k}">${t}</button>`).join("")}</div>`;
+  const empty=t=>`<div class="card empty">${t}</div>`;let body="";
+  if(tab==="posts"){
+    const cards=stt?`<div class="sc3"><div class="scx sl"><span aria-hidden="true">❤️</span><small>Likes received</small><b>${fmt(stt.likes)}</b></div><div class="scx sc"><span aria-hidden="true">💬</span><small>Comments received</small><b>${fmt(stt.comments)}</b></div><div class="scx ss"><span aria-hidden="true">↗️</span><small>Shares received</small><b>${fmt(stt.shares)}</b></div></div>`:"";
+    const about=u.loc||joined?`<div class="card"><h3>About</h3><div class="pmeta">${u.loc?`<span>📍 ${esc(u.loc)}</span>`:""}${joined?`<span>📅 Joined ${esc(joined)}</span>`:""}</div></div>`:"";
+    const ph=imgs.length?`<div class="card"><div class="hh2"><h3>Photos</h3><button class="lnk" data-hp="tab" data-id="photos">See all →</button></div><div class="pph">${imgs.slice(0,6).map(x=>`<img loading="lazy" alt="" src="${esc(x)}" data-zoom="${esc(x)}">`).join("")}</div></div>`:"";
+    body=cards+about+ph+(posts.map(p=>post(p)).join("")||empty(mine?"You have not posted yet.":"Nothing here yet."));
+  }else if(tab==="videos")body=vids.map(p=>post(p)).join("")||empty("No videos yet.");
+  else if(tab==="photos")body=imgs.length?`<div class="card"><div class="pph">${imgs.map(x=>`<img loading="lazy" alt="" src="${esc(x)}" data-zoom="${esc(x)}">`).join("")}</div></div>`:empty("No photos yet.");
+  else{pmk(rid);const l=(S.pmk||{})[rid];body=(mine?'<div class="row"><button class="btn" data-hp="sell">＋ Sell something</button><button class="btn alt" data-hp="market">My Marketplace</button></div>':"")+(l==null?'<div class="card empty" role="status">Loading…</div>':l.length?`<div class="mkg">${l.map(lc).join("")}</div>`:empty("No active listings."))}
+  return head+(S.apiOn&&!S.user?authCard():"")+menu+tabs+body}
+
+/* ---------- Admin: pick people for a special role (Super Admin, Blue tick). Saved on the server at once. ---------- */
+const PK={manager:{title:"Super Admin",field:"manager",q:"manager=1",add:"Make Super Admin",none:"No Super Admin yet. Search a user below to add one.",info:"A Super Admin can only manage <b>Projects</b> and the <b>Homepage banner</b>. Projects they add show no author name. Only you can add or remove a Super Admin.",ok:u=>u.role==="user"&&!u.manager},
+  verified:{title:"Blue tick",field:"verified",q:"verified=1",add:"Give blue tick",none:"Nobody has the blue tick yet. Search a user below to give it.",info:"The blue tick shows next to a person's name on their posts and profile. Nobody gets it automatically. Only you decide who has it.",ok:u=>!u.verified}};
+const prow=(u,btn)=>`<div class="row" style="padding:8px 0;border-top:1px solid var(--line)">${av({name:u.name||"?",avatar:u.avatar})}<span class="sp"><b>${esc(u.name)}</b>${u.verified?TICKH():""}<div class="mut">@${esc(u.user)}</div></span>${btn}</div>`;
+function plist(k){const l=(S.pk||{})[k];if(l==null)return'<div class="mut" role="status">Loading…</div>';return l.length?l.map(u=>prow(u,`<button class="btn sm red" data-pk="rm" data-k="${k}" data-id="${esc(u.id)}">Remove</button>`)).join(""):`<div class="mut">${PK[k].none}</div>`}
+function pkload(k){S.pk=S.pk||{};if(S.pk[k]!==undefined)return;S.pk[k]=null;api("GET","/admin/users?q=&"+PK[k].q).then(d=>{S.pk[k]=d.users;if(S.panel)render()}).catch(e=>{S.pk[k]=[];toast(e.message)})}
+function picker(k){if(!S.user||S.role!=="admin")return"";pkload(k);const c=PK[k];
+  return`<div class="card"><h3>${c.title}</h3><p class="mut">${c.info}</p><div>${plist(k)}</div><label for="pk_q_${k}">Add</label><input id="pk_q_${k}" data-pkq="${k}" type="search" maxlength="60" placeholder="Search a user by name, username or email" autocomplete="off"><div id="pk_res_${k}"></div></div>`}
 let tq;
-document.addEventListener("input",e=>{if(e.target.id!=="sa_q")return;const v=e.target.value.trim();clearTimeout(tq);const box=document.getElementById("sa_res");
+document.addEventListener("input",e=>{const k=e.target.dataset&&e.target.dataset.pkq;if(!k)return;const v=e.target.value.trim();clearTimeout(tq);const box=document.getElementById("pk_res_"+k);
   if(v.length<2){if(box)box.innerHTML="";return}
-  tq=setTimeout(async()=>{try{const d=await api("GET","/admin/users?q="+encodeURIComponent(v));const r=d.users.filter(u=>!u.manager&&u.role==="user").slice(0,8);const b=document.getElementById("sa_res");
-    if(b)b.innerHTML=r.length?r.map(u=>saRow(u,`<button class="btn sm" data-sa="add" data-id="${esc(u.id)}">Make Super Admin</button>`)).join(""):'<div class="mut" style="padding:8px 0">No resident found. Only residents can be made Super Admin.</div>'}catch(err){toast(err.message)}},300)});
-document.addEventListener("click",async e=>{const t=e.target.closest("[data-sa]");if(!t)return;const add=t.dataset.sa==="add",id=t.dataset.id;
-  if(!add&&!await askConfirm("Remove this Super Admin? They will lose access at once.","Remove",true))return;
-  try{await api("PATCH","/admin/users/"+encodeURIComponent(id),{manager:add});toast(add?"Super Admin added":"Super Admin removed");S.saList=undefined;if(S.users[id])S.users[id].manager=add;render()}catch(err){toast(err.message)}});
-window.HM={home,saCard};
+  tq=setTimeout(async()=>{try{const d=await api("GET","/admin/users?q="+encodeURIComponent(v)),r=d.users.filter(PK[k].ok).slice(0,8),b=document.getElementById("pk_res_"+k);
+    if(b)b.innerHTML=r.length?r.map(u=>prow(u,`<button class="btn sm" data-pk="add" data-k="${k}" data-id="${esc(u.id)}">${PK[k].add}</button>`)).join(""):'<div class="mut" style="padding:8px 0">Nobody found.</div>'}catch(err){toast(err.message)}},300)});
+
+/* ---------- clicks: admin pickers, admin sections, profile tabs ---------- */
+document.addEventListener("click",async e=>{
+  const pk=e.target.closest("[data-pk]");
+  if(pk){const add=pk.dataset.pk==="add",k=pk.dataset.k,id=pk.dataset.id;
+    if(!add&&!await askConfirm(k==="manager"?"Remove this Super Admin? They lose access at once.":"Remove the blue tick from this person?","Remove",true))return;
+    try{await api("PATCH","/admin/users/"+encodeURIComponent(id),{[PK[k].field]:add});toast(add?"Saved":"Removed");S.pk[k]=undefined;if(S.users[id])S.users[id][PK[k].field]=add;if(k==="verified")S.pstat=undefined;render()}catch(err){toast(err.message)}return}
+  const ps=e.target.closest("[data-psec]");if(ps){S.psec=ps.dataset.psec||null;render();return}
+  const hp=e.target.closest("[data-hp]");if(!hp)return;const a=hp.dataset.hp,id=hp.dataset.id;
+  if(a==="tab"){S.ptab=id;if(id==="market")S.pmk=undefined;render()}else if(a==="listing"){if(window.MK)MK.openListing(+id)}else if(a==="sell"||a==="market"){if(window.MK){a==="sell"?(MK.open("home"),setTimeout(()=>document.querySelector('[data-mk="sell"]')&&document.querySelector('[data-mk="sell"]').click(),0)):MK.open("mine")}}});
+window.HM={home,saCard:()=>picker("manager"),tickCard:()=>picker("verified")};
+window.HP={page:ppage};
 })();
 
 </script>
