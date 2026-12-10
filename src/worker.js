@@ -44,8 +44,8 @@ const adm=c=>{const u=need(c);if(u.role!=="admin")throw J({error:"Not allowed"},
 const bnr=c=>{const u=need(c);if(u.role!=="admin"&&!u.is_manager)throw J({error:"Not allowed"},403);return u}; // banner: Admin or Super Admin (is_manager)
 const canContent=u=>staff(u)||!!u.is_manager; // projects: Admin, Chairman or Super Admin
 const J2=a=>JSON.stringify(a);
-const UC="u.id,u.name,u.username,u.bio,u.location,u.avatar_key,u.cover_key,u.role,u.status,u.followers_adjust fa,u.is_manager mg,(SELECT COUNT(*) FROM follows f WHERE f.following_id=u.id) fc,(SELECT COUNT(*) FROM follows f WHERE f.follower_id=u.id) gc";
-const uo=r=>({id:r.id,name:r.name,user:r.username,bio:r.bio||"",loc:r.location||"",avatar:mediaUrl(r.avatar_key),cover:mediaUrl(r.cover_key),verified:r.role==="chairman",role:r.role,status:r.status,manager:!!r.mg,followers:r.fc+(r.fa||0),following:r.gc,isFollowing:!!r.isf});
+const UC="u.id,u.name,u.username,u.bio,u.location,u.avatar_key,u.cover_key,u.role,u.status,u.followers_adjust fa,u.is_manager mg,u.is_verified vf,u.created_at jn,(SELECT COUNT(*) FROM follows f WHERE f.following_id=u.id) fc,(SELECT COUNT(*) FROM follows f WHERE f.follower_id=u.id) gc";
+const uo=r=>({id:r.id,name:r.name,user:r.username,bio:r.bio||"",loc:r.location||"",avatar:mediaUrl(r.avatar_key),cover:mediaUrl(r.cover_key),verified:!!r.vf,joined:r.jn,role:r.role,status:r.status,manager:!!r.mg,followers:r.fc+(r.fa||0),following:r.gc,isFollowing:!!r.isf});
 const usersByIds=async(c,ids)=>{const out={};if(!ids.length)return out;for(const r of(await q(c,`SELECT ${UC},EXISTS(SELECT 1 FROM follows x WHERE x.follower_id=?2 AND x.following_id=u.id) isf FROM users u WHERE u.id IN (SELECT value FROM json_each(?1))`,J2([...new Set(ids)]),c.u?c.u.id:"").all()).results)out[r.id]=uo(r);return out};
 const note=async(c,to,text,ref="")=>{if(!to||to===c.u.id)return;await q(c,"INSERT INTO notifications(user_id,kind,message,ref,created_at) VALUES(?,?,?,?,?)",to,"social",text,ref,now()).run();await emit(c.env,{t:"note"},[to])};
 const by=(a,k)=>a.reduce((m,x)=>((m[x[k]]=m[x[k]]||[]).push(x),m),{});
@@ -133,7 +133,9 @@ route("GET","/users/([^/]+)",async c=>{
   const u=need(c),t=await q(c,`SELECT ${UC},EXISTS(SELECT 1 FROM follows x WHERE x.follower_id=?2 AND x.following_id=u.id) isf FROM users u WHERE u.id=?1 AND u.status='active'`,c.p[0],u.id).first();
   if(!t||await blocked(c,u.id,t.id))return J({error:"Not found"},404);
   const d=await shapePosts(c,(await q(c,`${PSEL} WHERE p.author_id=?1 AND ${VIS} ORDER BY p.id DESC LIMIT 40`,t.id,u.id).all()).results);
-  const pc=(await q(c,"SELECT COUNT(*) n FROM posts WHERE author_id=?",t.id).first()).n;return J({user:{...uo(t),isFollowing:!!t.isf,postsCount:pc},posts:d.posts,users:{...d.users,[t.id]:uo(t)}})});
+  const pc=(await q(c,"SELECT COUNT(*) n FROM posts WHERE author_id=?",t.id).first()).n;
+  const[lk,cm,sh]=(await c.env.DB.batch([q(c,"SELECT COUNT(*) n FROM likes l JOIN posts p ON p.id=l.post_id WHERE p.author_id=?1",t.id),q(c,"SELECT COUNT(*) n FROM comments x JOIN posts p ON p.id=x.post_id WHERE p.author_id=?1 AND x.author_id<>?1",t.id),q(c,"SELECT COUNT(*) n FROM post_shares s JOIN posts p ON p.id=s.post_id WHERE p.author_id=?1",t.id)])).map(x=>x.results[0].n);
+  return J({user:{...uo(t),isFollowing:!!t.isf,postsCount:pc,stats:{likes:lk,comments:cm,shares:sh}},posts:d.posts,users:{...d.users,[t.id]:uo(t)}})});
 route("POST","/follow",async c=>{const u=need(c),b=await body(c.req),t=str(b.userId,60);if(t===u.id)return J({error:"Invalid request"},400);
   if(!await q(c,"SELECT 1 FROM users WHERE id=? AND status='active'",t).first()||await blocked(c,u.id,t))return J({error:"Not found"},404);
   if(b.follow){const r=await q(c,"INSERT OR IGNORE INTO follows(follower_id,following_id,created_at) VALUES(?,?,?)",u.id,t,now()).run();if(r.meta.changes)await note(c,t,`${u.name} started following you.`,`user:${u.id}`)}
@@ -202,7 +204,7 @@ route("PUT","/banners",async c=>{bnr(c);const b=await body(c.req),sl=(Array.isAr
 route("GET","/admin/stats",async c=>{adm(c);const n=async s=>(await q(c,s).first()).n;
   return J({users:await n("SELECT COUNT(*) n FROM users"),posts:await n("SELECT COUNT(*) n FROM posts"),reports:await n("SELECT COUNT(*) n FROM reports WHERE resolved=0")+await n("SELECT COUNT(*) n FROM chat_reports WHERE status='open'"),requests:await n("SELECT COUNT(*) n FROM form_requests WHERE status IN ('Pending','Under Review')"),stories:await n("SELECT COUNT(*) n FROM stories")})});
 route("GET","/admin/users",async c=>{adm(c);const s="%"+str(c.url.searchParams.get("q"),60).toLowerCase().replace(/[%_]/g,"")+"%";
-  return J({users:(await q(c,`SELECT ${UC},u.email,u.phone,u.created_at ca FROM users u WHERE (LOWER(u.name) LIKE ?1 OR u.username LIKE ?1 OR LOWER(u.email) LIKE ?1 OR u.phone LIKE ?1) AND (?2=0 OR u.is_manager=1) ORDER BY u.created_at DESC LIMIT 100`,s,c.url.searchParams.get("manager")==="1"?1:0).all()).results.map(r=>({...uo(r),email:r.email,phone:r.phone||"",joined:r.ca,adj:r.fa}))})});
+  return J({users:(await q(c,`SELECT ${UC},u.email,u.phone,u.created_at ca FROM users u WHERE (LOWER(u.name) LIKE ?1 OR u.username LIKE ?1 OR LOWER(u.email) LIKE ?1 OR u.phone LIKE ?1) AND (?2=0 OR u.is_manager=1) AND (?3=0 OR u.is_verified=1) ORDER BY u.created_at DESC LIMIT 100`,s,c.url.searchParams.get("manager")==="1"?1:0,c.url.searchParams.get("verified")==="1"?1:0).all()).results.map(r=>({...uo(r),email:r.email,phone:r.phone||"",joined:r.ca,adj:r.fa}))})});
 route("PATCH","/admin/users/([^/]+)",async c=>{
   const me_=adm(c),id=c.p[0],b=await body(c.req),t=await q(c,"SELECT id FROM users WHERE id=?",id).first();if(!t)return J({error:"Not found"},404);
   const s=[],v=[],set=(k,x)=>{s.push(k+"=?");v.push(x)};
@@ -213,6 +215,7 @@ route("PATCH","/admin/users/([^/]+)",async c=>{
   if(b.bio!==undefined)set("bio",str(b.bio,200));if(b.location!==undefined)set("location",str(b.location,80));
   if(["active","suspended","deactivated"].includes(b.status)&&id!==me_.id)set("status",b.status);
   if(["user","chairman","admin"].includes(b.role)&&id!==me_.id)set("role",b.role);
+  if(b.verified!==undefined)set("is_verified",b.verified?1:0); // blue tick: chosen by the Admin only
   if(b.manager!==undefined&&id!==me_.id)set("is_manager",b.manager?1:0); // Super Admin: Projects and Banner only
   if(b.followers!==undefined){const real=(await q(c,"SELECT COUNT(*) n FROM follows WHERE following_id=?",id).first()).n;set("followers_adjust",Math.max(0,Math.floor(+b.followers||0))-real)}
   if(!s.length)return J({ok:true});
@@ -630,6 +633,9 @@ route("POST","/market/listings/(\\d+)/report",async c=>{
     await q(c,"INSERT INTO notifications(user_id,kind,message,ref,created_at) SELECT id,'market',?,?,? FROM users WHERE role='admin' AND status='active'",`Marketplace report: ${r.title.slice(0,50)}`,"market:"+id,now()).run();await emit(c.env,{t:"note"})}
   return J({ok:true})});
 
+route("GET","/market/seller/([^/]+)",async c=>{const u=need(c),id=c.p[0]; // a person's active listings, shown on their profile
+  if(await blocked(c,u.id,id))return J({listings:[]});
+  return J({listings:(await q(c,`SELECT ${MKL} ${MKJ} WHERE ${MKV} AND l.seller_id=?2 ORDER BY COALESCE(l.published_at,l.created_at) DESC LIMIT 40`,u.id,id).all()).results.map(lcard)})});
 // ---- Marketplace administration (Admin only) ----
 route("GET","/admin/market",async c=>{adm(c);const p=c.url.searchParams,st=p.get("status")||"",b=["%"+str(p.get("q"),60).toLowerCase().replace(/[%_]/g,"")+"%"],w=["l.status<>'draft'","(LOWER(l.title) LIKE ?1 OR LOWER(u.name) LIKE ?1 OR u.username LIKE ?1)"];
   if(["pending","active","sold","removed","rejected"].includes(st)){b.push(st);w.push("l.status=?"+b.length)}
@@ -669,7 +675,7 @@ let schemaReady=null;
 async function ensureSchema(env){ // adds anything an older database is missing, so no manual SQL is needed
   const cols=async t=>(await env.DB.prepare(`PRAGMA table_info(${t})`).all()).results.map(r=>r.name);
   const add=async(t,c,def)=>{if(!(await cols(t)).includes(c))await env.DB.prepare(`ALTER TABLE ${t} ADD COLUMN ${c} ${def}`).run()};
-  await add("posts","likes_adjust","INTEGER NOT NULL DEFAULT 0");await add("users","followers_adjust","INTEGER NOT NULL DEFAULT 0");await add("media","kind","TEXT NOT NULL DEFAULT 'image'");await add("posts","bg","TEXT");await add("media","market","INTEGER NOT NULL DEFAULT 0");await add("users","is_manager","INTEGER NOT NULL DEFAULT 0");await add("notifications","ref","TEXT");
+  await add("posts","likes_adjust","INTEGER NOT NULL DEFAULT 0");await add("users","followers_adjust","INTEGER NOT NULL DEFAULT 0");await add("media","kind","TEXT NOT NULL DEFAULT 'image'");await add("posts","bg","TEXT");await add("media","market","INTEGER NOT NULL DEFAULT 0");await add("users","is_manager","INTEGER NOT NULL DEFAULT 0");await add("users","is_verified","INTEGER NOT NULL DEFAULT 0");await add("notifications","ref","TEXT");
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS post_shares(post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, PRIMARY KEY(post_id,user_id))").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS stories(id INTEGER PRIMARY KEY AUTOINCREMENT, author_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, media_key TEXT NOT NULL, kind TEXT NOT NULL DEFAULT 'image', caption TEXT, created_at INTEGER NOT NULL)").run();
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_stories_time ON stories(created_at)").run();
