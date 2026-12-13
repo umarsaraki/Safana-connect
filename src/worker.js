@@ -49,9 +49,10 @@ const uo=r=>({id:r.id,name:r.name,user:r.username,bio:r.bio||"",loc:r.location||
 const usersByIds=async(c,ids)=>{const out={};if(!ids.length)return out;for(const r of(await q(c,`SELECT ${UC},EXISTS(SELECT 1 FROM follows x WHERE x.follower_id=?2 AND x.following_id=u.id) isf FROM users u WHERE u.id IN (SELECT value FROM json_each(?1))`,J2([...new Set(ids)]),c.u?c.u.id:"").all()).results)out[r.id]=uo(r);return out};
 const note=async(c,to,text,ref="")=>{if(!to||to===c.u.id)return;await q(c,"INSERT INTO notifications(user_id,kind,message,ref,created_at) VALUES(?,?,?,?,?)",to,"social",text,ref,now()).run();await emit(c.env,{t:"note"},[to])};
 const by=(a,k)=>a.reduce((m,x)=>((m[x[k]]=m[x[k]]||[]).push(x),m),{});
-const PSEL="SELECT p.id,p.author_id,p.body,p.is_official,p.created_at,p.likes_adjust,p.bg FROM posts p JOIN users a ON a.id=p.author_id";
+const PSEL="SELECT p.id,p.author_id,p.body,p.is_official,p.created_at,p.likes_adjust,p.bg,p.sound_id,p.sound_mute,p.effect_id,p.group_id,p.gstatus,p.pinned,p.announcement FROM posts p JOIN users a ON a.id=p.author_id";
 const BGK=["royal","purple","crimson","emerald","gold","sunset","ocean","midnight","paper","dots","stripes","waves","ornate","apc","pdp","adc","apga"];
-const VIS="a.status='active' AND p.author_id NOT IN (SELECT target_id FROM user_relations WHERE user_id=?2 AND kind IN ('block','mute')) AND p.author_id NOT IN (SELECT user_id FROM user_relations WHERE target_id=?2 AND kind='block')";
+const VISB="a.status='active' AND p.author_id NOT IN (SELECT target_id FROM user_relations WHERE user_id=?2 AND kind IN ('block','mute')) AND p.author_id NOT IN (SELECT user_id FROM user_relations WHERE target_id=?2 AND kind='block')";
+const VIS=VISB+" AND p.group_id IS NULL"; // group posts are shown only inside their group
 async function shapePosts(c,rows){
   if(!rows.length)return{posts:[],users:{}};
   const j=J2(rows.map(r=>r.id)),IN="post_id IN (SELECT value FROM json_each(?1))";
@@ -66,7 +67,10 @@ async function shapePosts(c,rows){
   const PV=by(pv,"post_id"),CL=by(cl,"comment_id"),cls=id=>(CL[id]||[]).map(x=>x.user_id);
   const M=by(md,"post_id"),L=by(lk,"post_id"),C=by(cm,"post_id"),S=by(sh,"post_id"),sv_=new Set(sv.map(x=>x.post_id));
   const users=await usersByIds(c,[...rows.map(r=>r.author_id),...lk.map(x=>x.user_id),...cm.map(x=>x.author_id),...sh.map(x=>x.user_id)]);
-  return{users,posts:rows.map(r=>{const cs=C[r.id]||[];return{id:r.id,author:r.author_id,body:(r.body||"").trim(),t:r.created_at,official:!!r.is_official,adj:r.likes_adjust,bg:r.bg||"",views:{post:((PV[r.id]||[]).find(v=>v.kind==="post")||{}).n||0,reel:((PV[r.id]||[]).find(v=>v.kind==="reel")||{}).n||0},
+  const sid=[...new Set(rows.map(r=>r.sound_id).filter(Boolean))],fid=[...new Set(rows.map(r=>r.effect_id).filter(Boolean))],SD={},FX={};
+  if(sid.length)for(const s of(await q(c,"SELECT id,title,artist,cover_key,audio_key,audio_url FROM sounds WHERE is_active=1 AND id IN (SELECT value FROM json_each(?1))",J2(sid)).all()).results)SD[s.id]={id:s.id,title:s.title,artist:s.artist||"",cover:mediaUrl(s.cover_key),url:s.audio_url||mediaUrl(s.audio_key)};
+  if(fid.length)for(const f of(await q(c,"SELECT id,name,css FROM effects WHERE is_active=1 AND id IN (SELECT value FROM json_each(?1))",J2(fid)).all()).results)FX[f.id]={id:f.id,name:f.name,css:f.css};
+  return{users,posts:rows.map(r=>{const cs=C[r.id]||[];return{id:r.id,author:r.author_id,sound:SD[r.sound_id]?{...SD[r.sound_id],mute:!!r.sound_mute}:null,fx:FX[r.effect_id]||null,gid:r.group_id||null,gst:r.gstatus||"published",pinned:!!r.pinned,ann:!!r.announcement,body:(r.body||"").trim(),t:r.created_at,official:!!r.is_official,adj:r.likes_adjust,bg:r.bg||"",views:{post:((PV[r.id]||[]).find(v=>v.kind==="post")||{}).n||0,reel:((PV[r.id]||[]).find(v=>v.kind==="reel")||{}).n||0},
     media:(M[r.id]||[]).map(m=>({url:mediaUrl(m.media_key),kind:m.kind})),likes:(L[r.id]||[]).map(x=>x.user_id),shares:(S[r.id]||[]).map(x=>x.user_id),saved:sv_.has(r.id),
     comments:cs.filter(x=>!x.parent_id).map(x=>({id:x.id,a:x.author_id,txt:x.body,t:x.created_at,likes:cls(x.id),rep:cs.filter(y=>y.parent_id===x.id).map(y=>({id:y.id,a:y.author_id,txt:y.body,t:y.created_at,likes:cls(y.id)}))}))}})}}
 async function dropPost(c,id){for(const k of(await q(c,"SELECT media_key k FROM post_media WHERE post_id=?",id).all()).results){await bucket(c.env).delete(k.k);await q(c,"DELETE FROM media WHERE key=?",k.k).run()}await q(c,"DELETE FROM posts WHERE id=?",id).run()}
@@ -87,7 +91,7 @@ route("GET","/saved",async c=>{const u=need(c);
   return J(await shapePosts(c,(await q(c,`${PSEL} JOIN saved_posts s ON s.post_id=p.id WHERE s.user_id=?2 AND ${VIS} ORDER BY s.created_at DESC LIMIT 60`,0,u.id).all()).results))});
 route("GET","/reels",async c=>{const u=need(c);
   return J(await shapePosts(c,(await q(c,`${PSEL} WHERE EXISTS(SELECT 1 FROM post_media m WHERE m.post_id=p.id AND m.kind='video') AND ${VIS} ORDER BY RANDOM() LIMIT 20`,0,u.id).all()).results))});
-route("GET","/posts/(\\d+)",async c=>{const u=need(c),r=(await q(c,`${PSEL} WHERE p.id=?1 AND ${VIS}`,+c.p[0],u.id).all()).results;
+route("GET","/posts/(\\d+)",async c=>{const u=need(c),gt=await postGate(c,u,+c.p[0],"read");if(gt.err)return gt.err;const r=(await q(c,`${PSEL} WHERE p.id=?1 AND ${VISB}`,+c.p[0],u.id).all()).results;
   if(!r.length)return J({error:"Not found"},404);const d=await shapePosts(c,r);return J({post:d.posts[0],users:d.users})});
 route("POST","/posts",async c=>{
   const u=need(c),b=await body(c.req),t=str(b.body,2000),keys=(Array.isArray(b.media)?b.media:[]).slice(0,5).map(k=>str(k,120));
@@ -95,33 +99,41 @@ route("POST","/posts",async c=>{
   const bg=b.bg?str(b.bg,20):"";if(bg&&(!BGK.includes(bg)||keys.length||t.length>280))return J({error:"Colourful backgrounds are for short text posts (280 characters)"},400);
   const kinds=[];for(const k of keys){const m=await q(c,"SELECT kind FROM media WHERE key=? AND owner_id=? AND scope='post'",k,u.id).first();if(!m)return J({error:"Invalid attachment"},400);kinds.push(m.kind)}
   if(kinds.includes("video")&&kinds.length>1)return J({error:"Add up to 5 pictures, or one video"},400);
-  const off=b.official&&staff(u)?1:0,r=await q(c,"INSERT INTO posts(author_id,body,is_official,bg,created_at) VALUES(?,?,?,?,?)",u.id,t||" ",off,bg||null,now()).run(),id=r.meta.last_row_id;
+  const sdId=Math.floor(+b.soundId)||0,fxId=Math.floor(+b.effectId)||0;
+  if(sdId){if(!kinds.includes("video"))return J({error:"Sounds can be added to videos and reels"},400);if(!await q(c,"SELECT 1 FROM sounds WHERE id=? AND is_active=1 AND visibility='public'",sdId).first())return J({error:"This sound is not available"},400)}
+  if(fxId){if(!kinds.length)return J({error:"Effects are for pictures and videos"},400);if(!await q(c,"SELECT 1 FROM effects WHERE id=? AND is_active=1 AND visibility='public'",fxId).first())return J({error:"This effect is not available"},400)}
+  const gid=Math.floor(+b.groupId)||0;let gst="published",ann=0,ga=null;
+  if(gid){ga=await gAccess(c,u,gid);if(ga.err)return ga.err;const g=ga.g;if(g.status!=="active")return J({error:"This group is suspended"},403);if(!ga.mem&&!ga.pa)return J({error:"Join the group to post"},403);
+    if(g.who_posts==="staff"&&!ga.staff)return J({error:"Only the group staff can post here"},403);if(g.post_mode==="approval"&&!ga.staff)gst="pending";
+    if(b.announcement){if(!ga.manager)return J({error:"Only the owner and admins can post announcements"},403);ann=1}}
+  const off=!gid&&b.official&&staff(u)?1:0,r=await q(c,"INSERT INTO posts(author_id,body,is_official,bg,created_at,sound_id,sound_mute,effect_id,group_id,gstatus,pinned,announcement) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",u.id,t||" ",off,bg||null,now(),sdId||null,sdId&&b.soundMute?1:0,fxId||null,gid||null,gst,ann,ann).run(),id=r.meta.last_row_id;
   if(keys.length)await c.env.DB.batch(keys.map((k,i)=>q(c,"INSERT INTO post_media(post_id,media_key,kind) VALUES(?,?,?)",id,k,kinds[i])));
   if(off){await q(c,"INSERT INTO notifications(user_id,kind,message,created_at) SELECT id,'official',?,? FROM users WHERE status='active' AND id<>?",`New announcement from ${u.name}`,now(),u.id).run();await emit(c.env,{t:"note"})}
-  await emit(c.env,{t:"np"});return J({id},201)});
+  if(gid){if(gst==="pending")await gNotify(c,gid,["owner","admin","moderator"],`${u.name} has a post waiting for approval in ${ga.g.name}.`,u.id);else if(ann)await gNotify(c,gid,["owner","admin","moderator","member"],`New announcement in ${ga.g.name}`,u.id);return J({id,status:gst},201)}
+  await tagPost(c,id,t);await emit(c.env,{t:"np"});return J({id},201)});
 route("DELETE","/posts/(\\d+)",async c=>{const u=need(c),id=+c.p[0],p=await q(c,"SELECT author_id FROM posts WHERE id=?",id).first();
   if(!p)return J({error:"Not found"},404);if(p.author_id!==u.id&&u.role!=="admin")return J({error:"Not allowed"},403);await dropPost(c,id);return J({ok:true})});
-route("POST","/posts/(\\d+)/like",async c=>{const u=need(c),id=+c.p[0],p=await q(c,"SELECT author_id FROM posts WHERE id=?",id).first();if(!p)return J({error:"Not found"},404);
+route("POST","/posts/(\\d+)/like",async c=>{const u=need(c),id=+c.p[0],p=await q(c,"SELECT author_id FROM posts WHERE id=?",id).first();if(!p)return J({error:"Not found"},404);{const gt=await postGate(c,u,id,"write");if(gt.err)return gt.err}
   if(await q(c,"SELECT 1 FROM likes WHERE post_id=? AND user_id=?",id,u.id).first())await q(c,"DELETE FROM likes WHERE post_id=? AND user_id=?",id,u.id).run();
   else{await q(c,"INSERT INTO likes(post_id,user_id,created_at) VALUES(?,?,?)",id,u.id,now()).run();await note(c,p.author_id,`${u.name} liked your post.`,`post:${id}`)}
   await emit(c.env,{t:"pu",id});return J({likes:(await q(c,"SELECT user_id FROM likes WHERE post_id=?",id).all()).results.map(x=>x.user_id)})});
 route("POST","/posts/(\\d+)/comments",async c=>{
   const u=need(c),id=+c.p[0],b=await body(c.req),t=str(b.body,500),par=b.parent?+b.parent:null;if(!t)return J({error:"Write a comment first"},400);
-  const p=await q(c,"SELECT author_id,comments_enabled FROM posts WHERE id=?",id).first();if(!p)return J({error:"Not found"},404);if(!p.comments_enabled)return J({error:"Comments are turned off"},403);
+  const p=await q(c,"SELECT author_id,comments_enabled FROM posts WHERE id=?",id).first();if(!p)return J({error:"Not found"},404);{const gt=await postGate(c,u,id,"write");if(gt.err)return gt.err}if(!p.comments_enabled)return J({error:"Comments are turned off"},403);
   let pa=null;if(par){pa=await q(c,"SELECT author_id,parent_id FROM comments WHERE id=? AND post_id=?",par,id).first();if(!pa)return J({error:"Not found"},404)}
   await q(c,"INSERT INTO comments(post_id,parent_id,author_id,body,created_at) VALUES(?,?,?,?,?)",id,pa?(pa.parent_id||par):null,u.id,t,now()).run();
   if(pa)await note(c,pa.author_id,`${u.name} replied to your comment.`,`post:${id}:c`);
   if(!pa||pa.author_id!==p.author_id)await note(c,p.author_id,`${u.name} commented on your post.`,`post:${id}:c`);
   for(const m of[...new Set((t.match(/@[a-z0-9_]{3,30}/gi)||[]).map(x=>x.slice(1).toLowerCase()))].slice(0,5)){const x=await q(c,"SELECT id FROM users WHERE username=?",m).first();if(x&&(!pa||x.id!==pa.author_id))await note(c,x.id,`${u.name} mentioned you in a comment.`,`post:${id}:c`)}
   await emit(c.env,{t:"pu",id});return J({ok:true},201)});
-route("POST","/posts/(\\d+)/share",async c=>{const u=need(c),id=+c.p[0],b=await body(c.req),p=await q(c,"SELECT author_id FROM posts WHERE id=?",id).first();if(!p)return J({error:"Not found"},404);
+route("POST","/posts/(\\d+)/share",async c=>{const u=need(c),id=+c.p[0],b=await body(c.req),p=await q(c,"SELECT author_id FROM posts WHERE id=?",id).first();if(!p)return J({error:"Not found"},404);{const gt=await postGate(c,u,id,"read");if(gt.err)return gt.err}
   await q(c,"INSERT OR IGNORE INTO post_shares(post_id,user_id,created_at) VALUES(?,?,?)",id,u.id,now()).run();await note(c,p.author_id,`${u.name} shared your post.`,`post:${id}`);
   for(const to of(Array.isArray(b.to)?b.to:[]).slice(0,5))await sendDM(c,u,str(to,60),str(b.link,300));
   await emit(c.env,{t:"pu",id});return J({count:(await q(c,"SELECT COUNT(*) n FROM post_shares WHERE post_id=?",id).first()).n})});
-route("POST","/posts/(\\d+)/save",async c=>{const u=need(c),id=+c.p[0];
+route("POST","/posts/(\\d+)/save",async c=>{const u=need(c),id=+c.p[0];{const gt=await postGate(c,u,id,"read");if(gt.err)return gt.err}
   if(await q(c,"SELECT 1 FROM saved_posts WHERE user_id=? AND post_id=?",u.id,id).first()){await q(c,"DELETE FROM saved_posts WHERE user_id=? AND post_id=?",u.id,id).run();return J({saved:false})}
   await q(c,"INSERT INTO saved_posts(user_id,post_id,created_at) VALUES(?,?,?)",u.id,id,now()).run();return J({saved:true})});
-route("POST","/posts/(\\d+)/report",async c=>{const u=need(c),b=await body(c.req);
+route("POST","/posts/(\\d+)/report",async c=>{const u=need(c),b=await body(c.req);{const gt=await postGate(c,u,+c.p[0],"read");if(gt.err)return gt.err}
   if(!await q(c,"SELECT 1 FROM posts WHERE id=?",+c.p[0]).first())return J({error:"Not found"},404);
   await q(c,"INSERT INTO reports(post_id,reporter_id,reason,created_at) VALUES(?,?,?,?)",+c.p[0],u.id,str(b.reason,300),now()).run();return J({ok:true})});
 
@@ -133,8 +145,8 @@ route("GET","/users/([^/]+)",async c=>{
   const u=need(c),t=await q(c,`SELECT ${UC},EXISTS(SELECT 1 FROM follows x WHERE x.follower_id=?2 AND x.following_id=u.id) isf FROM users u WHERE u.id=?1 AND u.status='active'`,c.p[0],u.id).first();
   if(!t||await blocked(c,u.id,t.id))return J({error:"Not found"},404);
   const d=await shapePosts(c,(await q(c,`${PSEL} WHERE p.author_id=?1 AND ${VIS} ORDER BY p.id DESC LIMIT 40`,t.id,u.id).all()).results);
-  const pc=(await q(c,"SELECT COUNT(*) n FROM posts WHERE author_id=?",t.id).first()).n;
-  const[lk,cm,sh]=(await c.env.DB.batch([q(c,"SELECT COUNT(*) n FROM likes l JOIN posts p ON p.id=l.post_id WHERE p.author_id=?1",t.id),q(c,"SELECT COUNT(*) n FROM comments x JOIN posts p ON p.id=x.post_id WHERE p.author_id=?1 AND x.author_id<>?1",t.id),q(c,"SELECT COUNT(*) n FROM post_shares s JOIN posts p ON p.id=s.post_id WHERE p.author_id=?1",t.id)])).map(x=>x.results[0].n);
+  const pc=(await q(c,"SELECT COUNT(*) n FROM posts WHERE author_id=? AND group_id IS NULL",t.id).first()).n;
+  const[lk,cm,sh]=(await c.env.DB.batch([q(c,"SELECT COUNT(*) n FROM likes l JOIN posts p ON p.id=l.post_id WHERE p.author_id=?1 AND p.group_id IS NULL",t.id),q(c,"SELECT COUNT(*) n FROM comments x JOIN posts p ON p.id=x.post_id WHERE p.author_id=?1 AND x.author_id<>?1 AND p.group_id IS NULL",t.id),q(c,"SELECT COUNT(*) n FROM post_shares s JOIN posts p ON p.id=s.post_id WHERE p.author_id=?1 AND p.group_id IS NULL",t.id)])).map(x=>x.results[0].n);
   return J({user:{...uo(t),isFollowing:!!t.isf,postsCount:pc,stats:{likes:lk,comments:cm,shares:sh}},posts:d.posts,users:{...d.users,[t.id]:uo(t)}})});
 route("POST","/follow",async c=>{const u=need(c),b=await body(c.req),t=str(b.userId,60);if(t===u.id)return J({error:"Invalid request"},400);
   if(!await q(c,"SELECT 1 FROM users WHERE id=? AND status='active'",t).first()||await blocked(c,u.id,t))return J({error:"Not found"},404);
@@ -222,13 +234,14 @@ route("PATCH","/admin/users/([^/]+)",async c=>{
   try{await c.env.DB.prepare(`UPDATE users SET ${s.join(",")} WHERE id=?`).bind(...v,id).run()}catch{return J({error:"Username, email or phone already used"},409)}
   if(b.status&&b.status!=="active")await q(c,"DELETE FROM sessions WHERE user_id=?",id).run();return J({ok:true})});
 route("DELETE","/admin/users/([^/]+)",async c=>{const u=adm(c),id=c.p[0];if(id===u.id)return J({error:"You cannot delete yourself"},400);
-  for(const k of(await q(c,"SELECT key FROM media WHERE owner_id=?",id).all()).results)await bucket(c.env).delete(k.key);await q(c,"DELETE FROM users WHERE id=?",id).run();return J({ok:true})});
+  for(const k of(await q(c,"SELECT key FROM media WHERE owner_id=?",id).all()).results)await bucket(c.env).delete(k.key);for(const g of(await q(c,"SELECT id FROM groups WHERE owner_id=?",id).all()).results)await gDrop(c,g.id);await q(c,"DELETE FROM users WHERE id=?",id).run();return J({ok:true})});
 route("GET","/admin/posts",async c=>{adm(c);const s="%"+str(c.url.searchParams.get("q"),60).toLowerCase().replace(/[%_]/g,"")+"%";
   return J(await shapePosts(c,(await q(c,`${PSEL} WHERE LOWER(p.body) LIKE ?1 OR LOWER(a.name) LIKE ?1 OR a.username LIKE ?1 ORDER BY p.id DESC LIMIT 100`,s).all()).results))});
 route("PATCH","/admin/posts/(\\d+)",async c=>{adm(c);const b=await body(c.req),s=[],v=[];
   if(b.body!==undefined){const t=str(b.body,2000);if(!t)return J({error:"Post text cannot be empty"},400);s.push("body=?");v.push(t)}
   if(b.likes_adjust!==undefined){s.push("likes_adjust=?");v.push(Math.max(0,Math.floor(+b.likes_adjust||0)))}
-  if(s.length)await c.env.DB.prepare(`UPDATE posts SET ${s.join(",")} WHERE id=?`).bind(...v,+c.p[0]).run();return J({ok:true})});
+  if(s.length)await c.env.DB.prepare(`UPDATE posts SET ${s.join(",")} WHERE id=?`).bind(...v,+c.p[0]).run();
+  if(b.body!==undefined){await q(c,"DELETE FROM post_tags WHERE post_id=?",+c.p[0]).run();await tagPost(c,+c.p[0],str(b.body,2000))}return J({ok:true})});
 route("GET","/admin/reports",async c=>{adm(c);
   const rs=(await q(c,"SELECT r.id,r.post_id,r.reason,r.created_at t,rp.name rname,p.body,p.author_id,a.name aname,a.username auser,(SELECT COUNT(*) FROM reports x WHERE x.post_id=r.post_id AND x.resolved=0) n FROM reports r LEFT JOIN users rp ON rp.id=r.reporter_id LEFT JOIN posts p ON p.id=r.post_id LEFT JOIN users a ON a.id=p.author_id WHERE r.resolved=0 ORDER BY n DESC,r.id DESC LIMIT 100").all()).results;
   return J({reports:rs,chat:(await q(c,"SELECT id,reported_user_id,body,reason,created_at t FROM chat_reports WHERE status='open' ORDER BY id DESC LIMIT 50").all()).results})});
@@ -242,12 +255,13 @@ route("POST","/admin/broadcast",async c=>{adm(c);const m=str((await body(c.req))
 
 
 route("POST","/notifications/(\\d+)/read",async c=>{const u=need(c);await q(c,"UPDATE notifications SET is_read=1 WHERE id=? AND user_id=?",+c.p[0],u.id).run();return J({ok:true})});
-route("POST","/comments/(\\d+)/like",async c=>{const u=need(c),id=+c.p[0],cm=await q(c,"SELECT author_id,post_id FROM comments WHERE id=?",id).first();if(!cm)return J({error:"Not found"},404);
+route("POST","/comments/(\\d+)/like",async c=>{const u=need(c),id=+c.p[0],cm=await q(c,"SELECT author_id,post_id FROM comments WHERE id=?",id).first();if(!cm)return J({error:"Not found"},404);{const gt=await postGate(c,u,cm.post_id,"write");if(gt.err)return gt.err}
   if(await q(c,"SELECT 1 FROM comment_likes WHERE comment_id=? AND user_id=?",id,u.id).first())await q(c,"DELETE FROM comment_likes WHERE comment_id=? AND user_id=?",id,u.id).run();
   else{await q(c,"INSERT INTO comment_likes(comment_id,user_id,created_at) VALUES(?,?,?)",id,u.id,now()).run();await note(c,cm.author_id,`${u.name} liked your comment.`,`post:${cm.post_id}:c`)}
   await emit(c.env,{t:"pu",id:cm.post_id});return J({likes:(await q(c,"SELECT user_id FROM comment_likes WHERE comment_id=?",id).all()).results.map(x=>x.user_id)})});
-route("DELETE","/comments/(\\d+)",async c=>{const u=need(c),cm=await q(c,"SELECT c.author_id,c.post_id,p.author_id pa FROM comments c JOIN posts p ON p.id=c.post_id WHERE c.id=?",+c.p[0]).first();if(!cm)return J({error:"Not found"},404);
-  if(cm.author_id!==u.id&&cm.pa!==u.id&&u.role!=="admin")return J({error:"Not allowed"},403);await q(c,"DELETE FROM comments WHERE id=?",+c.p[0]).run();await emit(c.env,{t:"pu",id:cm.post_id});return J({ok:true})});
+route("DELETE","/comments/(\\d+)",async c=>{const u=need(c),cm=await q(c,"SELECT c.author_id,c.post_id,p.author_id pa,p.group_id gid FROM comments c JOIN posts p ON p.id=c.post_id WHERE c.id=?",+c.p[0]).first();if(!cm)return J({error:"Not found"},404);
+  const gm=cm.gid?await gMember(c,cm.gid,u.id):null,gstaff=!!(gm&&gm.status==="member"&&GSTAFF.includes(gm.role));
+  if(cm.author_id!==u.id&&cm.pa!==u.id&&u.role!=="admin"&&!gstaff)return J({error:"Not allowed"},403);await q(c,"DELETE FROM comments WHERE id=?",+c.p[0]).run();await emit(c.env,{t:"pu",id:cm.post_id});return J({ok:true})});
 route("POST","/views",async c=>{const u=need(c),b=await body(c.req),st=[];
   for(const[list,kind]of[[b.posts,"post"],[b.reels,"reel"]])for(const id of(Array.isArray(list)?list:[]).slice(0,10)){const pid=Math.floor(+id);if(pid>0)st.push(q(c,"INSERT OR IGNORE INTO post_views(post_id,user_id,kind,created_at) SELECT p.id,?2,?3,?4 FROM posts p WHERE p.id=?1 AND p.author_id<>?2",pid,u.id,kind,now()))}
   if(st.length)await c.env.DB.batch(st);return J({ok:true})});
@@ -324,6 +338,7 @@ route("POST","/account/delete",async c=>{
   if(!same(await pbk(String(b.password||""),unhex(u.pass_salt)),u.pass_hash))return J({error:"Password is wrong"},403);
   const ks=(await q(c,"SELECT key FROM media WHERE owner_id=?",u.id).all()).results;
   for(const k of ks)await bucket(c.env).delete(k.key);
+  for(const g of(await q(c,"SELECT id FROM groups WHERE owner_id=?",u.id).all()).results)await gDrop(c,g.id);
   await q(c,"DELETE FROM users WHERE id=?",u.id).run(); // foreign keys remove sessions, messages, follows and the rest
   return J({ok:true},200,{"Set-Cookie":"sc=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0"})});
 route("GET","/users/([^/]+)",async c=>{const u=need(c),t=await q(c,"SELECT * FROM users WHERE id=? AND status='active'",c.p[0]).first();
@@ -471,6 +486,8 @@ async function cleanup(env){ // run by the cron trigger every minute: permanent 
     await env.DB.prepare("DELETE FROM support_messages WHERE id=?").bind(r.id).run()}
   const ss=(await env.DB.prepare("SELECT id,media_key FROM stories WHERE created_at<? LIMIT 100").bind(now()-864e5).all()).results;
   for(const s of ss){await bucket(env).delete(s.media_key);await env.DB.prepare("DELETE FROM media WHERE key=?").bind(s.media_key).run();await env.DB.prepare("DELETE FROM stories WHERE id=?").bind(s.id).run()}
+  const oa=(await env.DB.prepare("SELECT key FROM media WHERE kind='audio' AND created_at<? AND key NOT IN (SELECT audio_key FROM sounds WHERE audio_key IS NOT NULL) LIMIT 50").bind(now()-864e5).all()).results; // audio uploaded but never saved as a sound
+  for(const o of oa){await bucket(env).delete(o.key);await env.DB.prepare("DELETE FROM media WHERE key=?").bind(o.key).run()}
   const om=(await env.DB.prepare("SELECT key FROM media WHERE market=1 AND created_at<? AND key NOT IN (SELECT media_key FROM marketplace_listing_media) LIMIT 100").bind(now()-864e5).all()).results; // photos uploaded but never saved in a listing
   for(const o of om){await bucket(env).delete(o.key);await env.DB.prepare("DELETE FROM media WHERE key=?").bind(o.key).run()}
   await env.DB.prepare("DELETE FROM sessions WHERE expires_at<?").bind(now()).run()}
@@ -668,6 +685,444 @@ route("DELETE","/admin/market/categories/(\\d+)",async c=>{adm(c);const id=+c.p[
 route("POST","/admin/market/settings",async c=>{adm(c);const b=await body(c.req);
   await q(c,"INSERT INTO app_settings(key,value) VALUES('market_moderation',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",b.moderation?"1":"0").run();return J({moderation:!!b.moderation})});
 
+// ---------- Discover and the Hashtag Library ----------
+// Everything shown in Discover is calculated from real activity. The Admin decides which hashtags, posts and creators are officially promoted.
+const TAGRE=/#([\p{L}\p{N}_]{2,40})/gu,TAGOK=/^[\p{L}\p{N}_]{2,40}$/u;
+const tagsOf=t=>[...new Set([...String(t||"").matchAll(TAGRE)].map(m=>m[1].toLowerCase()))].slice(0,10);
+const normTag=s=>String(s||"").trim().replace(/^#+/,"").toLowerCase();
+const DSDEF={days:7,minUnique:2,minAuthors:3,reportLimit:2,sections:{posts:1,hashtags:1,creators:1,videos:1,featured:1,topics:1,sounds:1,groups:1}};
+const dsCfg=async c=>{const r=await q(c,"SELECT value FROM app_settings WHERE key='discover_cfg'").first();let v={};try{v=JSON.parse((r&&r.value)||"{}")}catch(e){}return{...DSDEF,...v,sections:{...DSDEF.sections,...(v.sections||{})}}};
+const tagPost=async(c,id,text)=>{const t=tagsOf(text);if(t.length)await c.env.DB.batch(t.map(x=>q(c,"INSERT OR IGNORE INTO post_tags(post_id,tag) VALUES(?,?)",id,x)))};
+const dsLog=(c,action,details)=>q(c,"INSERT INTO activity_logs(actor_id,action,details,created_at) VALUES(?,?,?,?)",c.u.id,action,String(details||"").slice(0,300),now()).run();
+const dsAnnounce=async(c,msg,ref,kind="hashtag")=>{await q(c,"INSERT INTO notifications(user_id,kind,message,ref,created_at) SELECT id,?,?,?,? FROM users WHERE status='active' AND id<>?",kind,msg,ref,now(),c.u.id).run();await emit(c.env,{t:"note"})};
+async function dsSchema(env){
+  const D=env.DB,r=s=>D.prepare(s);
+  await D.batch([
+    r("CREATE TABLE IF NOT EXISTS hashtag_categories(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,position INTEGER NOT NULL DEFAULT 0,is_active INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL)"),
+    r("CREATE TABLE IF NOT EXISTS hashtags(id INTEGER PRIMARY KEY AUTOINCREMENT,tag TEXT NOT NULL UNIQUE,category_id INTEGER REFERENCES hashtag_categories(id) ON DELETE SET NULL,description TEXT,is_active INTEGER NOT NULL DEFAULT 1,is_featured INTEGER NOT NULL DEFAULT 0,in_trending INTEGER NOT NULL DEFAULT 0,position INTEGER NOT NULL DEFAULT 0,promo_start INTEGER,promo_end INTEGER,created_by TEXT REFERENCES users(id) ON DELETE SET NULL,created_at INTEGER NOT NULL)"),
+    r("CREATE INDEX IF NOT EXISTS idx_hashtags_trend ON hashtags(in_trending,position)"),
+    r("CREATE TABLE IF NOT EXISTS post_tags(post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE,tag TEXT NOT NULL,PRIMARY KEY(post_id,tag))"),
+    r("CREATE INDEX IF NOT EXISTS idx_post_tags_tag ON post_tags(tag,post_id)"),
+    r("CREATE TABLE IF NOT EXISTS featured_items(id INTEGER PRIMARY KEY AUTOINCREMENT,kind TEXT NOT NULL CHECK(kind IN ('post','creator')),ref TEXT NOT NULL,position INTEGER NOT NULL DEFAULT 0,starts_at INTEGER,ends_at INTEGER,created_at INTEGER NOT NULL,UNIQUE(kind,ref))")]);
+  if(!(await r("SELECT COUNT(*) n FROM hashtag_categories").first()).n)await D.batch(["Education","Business","Technology","Entertainment","News","Sports","Community","Lifestyle"].map((n,i)=>r("INSERT INTO hashtag_categories(name,position,is_active,created_at) VALUES(?,?,1,?)").bind(n,i,now())));
+  if(!(await r("SELECT 1 FROM app_settings WHERE key='post_tags_done'").first())){ // one-time: index the hashtags of posts that already exist
+    const st=[];for(const p of(await r("SELECT id,body FROM posts").all()).results)for(const t of tagsOf(p.body))st.push(r("INSERT OR IGNORE INTO post_tags(post_id,tag) VALUES(?,?)").bind(p.id,t));
+    for(let i=0;i<st.length;i+=50)await D.batch(st.slice(i,i+50));await r("INSERT INTO app_settings(key,value) VALUES('post_tags_done','1')").run()}}
+
+/* Ranking: fair and hard to cheat. Only distinct people count (the author never counts), comments must have real text,
+   a post needs several different people engaging, reported posts are left out, and older posts fade. */
+async function dsRank(c,u,cfg,o={}){
+  const cut=now()-cfg.days*864e5,w=["p.created_at>?3",VIS,"(SELECT COUNT(*) FROM reports r WHERE r.post_id=p.id AND r.resolved=0)<?4"],b=[0,u.id,cut,cfg.reportLimit];
+  if(o.video)w.push("EXISTS(SELECT 1 FROM post_media m WHERE m.post_id=p.id AND m.kind='video')");
+  if(o.topic){b.push(o.topic);w.push("EXISTS(SELECT 1 FROM post_tags t JOIN hashtags h ON h.tag=t.tag AND h.is_active=1 WHERE t.post_id=p.id AND h.category_id=?"+b.length+")")}
+  const rows=(await q(c,`${PSEL} WHERE ${w.join(" AND ")} ORDER BY p.id DESC LIMIT 400`,...b).all()).results;if(!rows.length)return[];
+  const j=J2(rows.map(r=>r.id)),IN="post_id IN (SELECT value FROM json_each(?1))";
+  const[lk,cm,sh,vw]=(await c.env.DB.batch([q(c,`SELECT post_id,user_id u FROM likes WHERE ${IN} AND created_at>?2`,j,cut),q(c,`SELECT post_id,author_id u FROM comments WHERE ${IN} AND created_at>?2 AND length(body)>=3`,j,cut),q(c,`SELECT post_id,user_id u FROM post_shares WHERE ${IN} AND created_at>?2`,j,cut),q(c,`SELECT post_id,user_id u FROM post_views WHERE ${IN} AND created_at>?2`,j,cut)])).map(x=>x.results);
+  const grp=a=>{const m={};for(const x of a)(m[x.post_id]||(m[x.post_id]=new Set())).add(x.u);return m},L=grp(lk),C=grp(cm),Sh=grp(sh),V=grp(vw);
+  return rows.map(r=>{const ex=s=>[...(s||[])].filter(x=>x!==r.author_id),l=ex(L[r.id]),cmt=ex(C[r.id]),s=ex(Sh[r.id]),v=ex(V[r.id]),uniq=new Set([...l,...cmt,...s]).size;
+    return{id:r.id,uniq,score:(l.length+cmt.length*3+s.length*4+v.length*.2)/(1+(now()-r.created_at)/864e5),l:l.length,c:cmt.length,s:s.length,v:v.length}})
+    .filter(x=>x.uniq>=cfg.minUnique).sort((a,b)=>b.score-a.score||b.id-a.id).slice(0,o.limit||10)}
+const dsWin=(a)=>`(${a}starts_at IS NULL OR ${a}starts_at<=?1) AND (${a}ends_at IS NULL OR ${a}ends_at>=?1)`;
+
+route("GET","/hashtags/library",async c=>{need(c);
+  const[cs,ts]=(await c.env.DB.batch([q(c,"SELECT id,name FROM hashtag_categories WHERE is_active=1 ORDER BY position,id"),q(c,"SELECT tag,description d,category_id cat,is_featured f FROM hashtags WHERE is_active=1 ORDER BY is_featured DESC,position,tag LIMIT 500")])).map(x=>x.results);
+  return J({categories:cs,tags:ts.map(x=>({tag:x.tag,desc:x.d||"",cat:x.cat,featured:!!x.f}))})});
+
+route("GET","/discover",async c=>{
+  const u=need(c),cfg=await dsCfg(c),n=now(),s=cfg.sections,topic=Math.floor(+c.url.searchParams.get("topic"))||0,out={sections:s};
+  const[cats,off]=(await c.env.DB.batch([
+    q(c,"SELECT c.id,c.name,(SELECT COUNT(*) FROM hashtags h WHERE h.category_id=c.id AND h.is_active=1) n FROM hashtag_categories c WHERE c.is_active=1 ORDER BY c.position,c.id"),
+    q(c,`SELECT h.tag,h.description d,h.is_featured f,h.category_id cat,(SELECT COUNT(*) FROM post_tags t WHERE t.tag=h.tag) posts FROM hashtags h WHERE h.is_active=1 AND h.in_trending=1 AND (h.promo_start IS NULL OR h.promo_start<=?1) AND (h.promo_end IS NULL OR h.promo_end>=?1)${topic?" AND h.category_id=?2":""} ORDER BY h.position,h.id LIMIT 20`,...(topic?[n,topic]:[n]))])).map(x=>x.results);
+  out.topics=s.topics?cats:[];
+  out.hashtags={official:s.hashtags?off.map(x=>({tag:x.tag,desc:x.d||"",featured:!!x.f,posts:x.posts})):[],rising:[]};
+  if(s.hashtags&&!topic)out.hashtags.rising=(await q(c,`SELECT t.tag,COUNT(*) posts,COUNT(DISTINCT p.author_id) authors FROM post_tags t JOIN posts p ON p.id=t.post_id JOIN users a ON a.id=p.author_id WHERE p.created_at>?1 AND a.status='active' AND t.tag NOT IN (SELECT tag FROM hashtags WHERE is_active=0 OR in_trending=1) GROUP BY t.tag HAVING authors>=?2 AND posts>=?2 ORDER BY authors DESC,posts DESC LIMIT 8`,n-cfg.days*864e5,cfg.minAuthors).all()).results;
+  const sec={};
+  if(s.posts)sec.trending=await dsRank(c,u,cfg,{topic,limit:8});
+  if(s.videos)sec.videos=await dsRank(c,u,cfg,{video:true,topic,limit:8});
+  if(s.featured&&!topic)sec.featured=(await q(c,`SELECT ref FROM featured_items WHERE kind='post' AND ${dsWin("")} ORDER BY position,id LIMIT 10`,n).all()).results.map(x=>+x.ref);
+  const all=[...new Set([...(sec.trending||[]).map(x=>x.id),...(sec.videos||[]).map(x=>x.id),...(sec.featured||[])])];
+  const shaped=all.length?await shapePosts(c,(await q(c,`${PSEL} WHERE p.id IN (SELECT value FROM json_each(?1)) AND ${VIS}`,J2(all),u.id).all()).results):{posts:[],users:{}},have=new Set(shaped.posts.map(p=>p.id));
+  const keep=a=>(a||[]).filter(x=>have.has(x.id));
+  out.trending=keep(sec.trending).map(x=>({id:x.id,likes:x.l,comments:x.c,shares:x.s}));out.videos=keep(sec.videos).map(x=>({id:x.id,likes:x.l,comments:x.c}));out.featured=(sec.featured||[]).filter(i=>have.has(i));out.data=shaped;
+  out.sounds=s.sounds&&!topic?await sxTrending(c,u,cfg):{official:[],rising:[]};
+  out.groups=s.groups&&!topic?await grPopular(c,u,cfg):{featured:[],popular:[]};
+  out.creators=[];
+  if(s.creators&&!topic){
+    const fc=(await q(c,`SELECT ref FROM featured_items WHERE kind='creator' AND ${dsWin("")} ORDER BY position,id LIMIT 10`,n).all()).results.map(x=>x.ref);
+    const org=(await q(c,`SELECT a.id,(SELECT COUNT(*) FROM (SELECT l.user_id x FROM likes l JOIN posts p ON p.id=l.post_id WHERE p.author_id=a.id AND l.created_at>?1 AND l.user_id<>a.id UNION SELECT cm.author_id FROM comments cm JOIN posts p ON p.id=cm.post_id WHERE p.author_id=a.id AND cm.created_at>?1 AND cm.author_id<>a.id AND length(cm.body)>=3)) eng,(SELECT COUNT(*) FROM follows f WHERE f.following_id=a.id AND f.created_at>?1) nf FROM users a WHERE a.status='active' AND a.id<>?2 AND EXISTS(SELECT 1 FROM posts p WHERE p.author_id=a.id AND p.created_at>?1) AND a.id NOT IN (SELECT target_id FROM user_relations WHERE user_id=?2 AND kind IN ('block','mute')) AND a.id NOT IN (SELECT user_id FROM user_relations WHERE target_id=?2 AND kind='block')`,n-30*864e5,u.id).all()).results.map(x=>({id:x.id,s:x.eng+2*x.nf})).filter(x=>x.s>=cfg.minUnique).sort((a,b)=>b.s-a.s).slice(0,10);
+    const ids=[...new Set([...fc,...org.map(x=>x.id)])].filter(x=>x!==u.id).slice(0,14),us=await usersByIds(c,ids);
+    out.creators=ids.map(id=>({user:us[id],featured:fc.includes(id)})).filter(x=>x.user&&x.user.status==="active")}
+  return J(out)});
+
+route("GET","/discover/search",async c=>{
+  const u=need(c),p=c.url.searchParams,raw=str(p.get("q"),60).trim(),type=p.get("type")||"all",sort=p.get("sort")||"relevance",topic=Math.floor(+p.get("topic"))||0,cfg=await dsCfg(c);
+  if(raw.length<2)return J({posts:[],users:{},tags:[],people:[],groups:[]});
+  const s=raw.toLowerCase().replace(/^#/,"").replace(/[%_]/g,""),like="%"+s+"%",out={posts:[],users:{},tags:[],people:[],groups:[]};
+  if(type==="all"||type==="posts"){
+    const w=[VIS,"(p.body LIKE ?3 OR EXISTS(SELECT 1 FROM post_tags t WHERE t.post_id=p.id AND t.tag=?5))","(SELECT COUNT(*) FROM reports r WHERE r.post_id=p.id AND r.resolved=0)<?4"],b=[0,u.id,like,cfg.reportLimit,s];
+    if(topic){b.push(topic);w.push("EXISTS(SELECT 1 FROM post_tags t JOIN hashtags h ON h.tag=t.tag AND h.is_active=1 WHERE t.post_id=p.id AND h.category_id=?"+b.length+")")}
+    const ord=sort==="popular"?"(SELECT COUNT(DISTINCT user_id) FROM likes l WHERE l.post_id=p.id AND l.user_id<>p.author_id)+(SELECT COUNT(DISTINCT author_id) FROM comments x WHERE x.post_id=p.id AND x.author_id<>p.author_id)*3 DESC,p.id DESC":sort==="recent"?"p.id DESC":"(EXISTS(SELECT 1 FROM post_tags t WHERE t.post_id=p.id AND t.tag=?5)) DESC,p.id DESC";
+    const d=await shapePosts(c,(await q(c,`${PSEL} WHERE ${w.join(" AND ")} ORDER BY ${ord} LIMIT 20`,...b).all()).results);out.posts=d.posts;out.users={...out.users,...d.users}}
+  if(type==="all"||type==="tags")out.tags=(await q(c,"SELECT t.tag,COUNT(*) posts,(SELECT 1 FROM hashtags h WHERE h.tag=t.tag AND h.is_active=1) official FROM post_tags t WHERE t.tag LIKE ?1 AND t.tag NOT IN (SELECT tag FROM hashtags WHERE is_active=0) GROUP BY t.tag UNION SELECT h.tag,(SELECT COUNT(*) FROM post_tags x WHERE x.tag=h.tag),1 FROM hashtags h WHERE h.is_active=1 AND h.tag LIKE ?1 ORDER BY 2 DESC LIMIT 15",like).all()).results.filter((x,i,a)=>a.findIndex(y=>y.tag===x.tag)===i).map(x=>({tag:x.tag,posts:x.posts,official:!!x.official}));
+  if(type==="all"||type==="people"){const r=(await q(c,`SELECT ${UC} FROM users u WHERE u.status='active' AND u.id<>?2 AND (LOWER(u.name) LIKE ?1 OR u.username LIKE ?1) AND u.id NOT IN (SELECT target_id FROM user_relations WHERE user_id=?2 AND kind IN ('block','mute')) AND u.id NOT IN (SELECT user_id FROM user_relations WHERE target_id=?2 AND kind='block') ORDER BY fc DESC LIMIT 10`,like,u.id).all()).results;out.people=r.map(uo)}
+  if(type==="all"||type==="groups")out.groups=(await q(c,`SELECT ${GSEL} FROM groups g WHERE g.status='active' AND LOWER(g.name) LIKE ?2 AND NOT EXISTS(SELECT 1 FROM group_members x WHERE x.group_id=g.id AND x.user_id=?1 AND x.status='blocked') ORDER BY mc DESC LIMIT 8`,u.id,like).all()).results.map(g=>gOut(g));
+  return J(out)});
+
+route("GET","/discover/tag/([^/]+)",async c=>{
+  const u=need(c),tag=normTag(decodeURIComponent(c.p[0]));if(!TAGOK.test(tag))return J({error:"Not found"},404);
+  const lib=await q(c,"SELECT h.*,(SELECT name FROM hashtag_categories WHERE id=h.category_id) cname FROM hashtags h WHERE tag=?",tag).first();
+  if(lib&&!lib.is_active)return J({error:"This hashtag is not available"},404);
+  const cfg=await dsCfg(c),pop=c.url.searchParams.get("sort")==="popular",ord=pop?"(SELECT COUNT(DISTINCT user_id) FROM likes l WHERE l.post_id=p.id AND l.user_id<>p.author_id)+(SELECT COUNT(DISTINCT author_id) FROM comments x WHERE x.post_id=p.id AND x.author_id<>p.author_id)*3 DESC,p.id DESC":"p.id DESC";
+  const d=await shapePosts(c,(await q(c,`${PSEL} JOIN post_tags t ON t.post_id=p.id AND t.tag=?3 WHERE ${VIS} AND (SELECT COUNT(*) FROM reports r WHERE r.post_id=p.id AND r.resolved=0)<?4 ORDER BY ${ord} LIMIT 30`,0,u.id,tag,cfg.reportLimit).all()).results);
+  return J({tag,official:!!lib,featured:!!(lib&&lib.is_featured),desc:lib?lib.description||"":"",category:lib?lib.cname||"":"",count:(await q(c,"SELECT COUNT(*) n FROM post_tags WHERE tag=?",tag).first()).n,...d})});
+
+// ---- Hashtag Library and Discover management (Admin only) ----
+const mkTime=v=>{if(v===""||v==null)return null;const n=Number(v);return Number.isFinite(n)&&n>0?Math.floor(n):NaN};
+route("GET","/admin/hashtags",async c=>{adm(c);const s="%"+str(c.url.searchParams.get("q"),40).toLowerCase().replace(/^#/,"").replace(/[%_]/g,"")+"%";
+  const[cats,tags]=(await c.env.DB.batch([q(c,"SELECT id,name,position,is_active a,(SELECT COUNT(*) FROM hashtags h WHERE h.category_id=hashtag_categories.id) n FROM hashtag_categories ORDER BY position,id"),
+    q(c,"SELECT h.id,h.tag,h.description d,h.category_id cat,h.is_active a,h.is_featured f,h.in_trending t,h.position pos,h.promo_start ps,h.promo_end pe,(SELECT COUNT(*) FROM post_tags x WHERE x.tag=h.tag) posts,(SELECT COUNT(DISTINCT p.author_id) FROM post_tags x JOIN posts p ON p.id=x.post_id WHERE x.tag=h.tag) authors FROM hashtags h WHERE h.tag LIKE ?1 ORDER BY h.in_trending DESC,h.position,h.tag LIMIT 300",s)])).map(x=>x.results);
+  return J({categories:cats.map(x=>({id:x.id,name:x.name,active:!!x.a,count:x.n})),tags:tags.map(x=>({id:x.id,tag:x.tag,desc:x.d||"",cat:x.cat,active:!!x.a,featured:!!x.f,trending:!!x.t,pos:x.pos,promoStart:x.ps,promoEnd:x.pe,posts:x.posts,authors:x.authors}))})});
+route("POST","/admin/hashtags",async c=>{adm(c);const b=await body(c.req),tag=normTag(b.tag);
+  if(!TAGOK.test(tag))return J({error:"Use 2 to 40 letters, numbers or _ (no spaces)"},400);
+  if(await q(c,"SELECT 1 FROM hashtags WHERE tag=?",tag).first())return J({error:"That hashtag is already in the library"},409);
+  const cat=Math.floor(+b.categoryId)||null,ps=mkTime(b.promoStart),pe=mkTime(b.promoEnd);if(Number.isNaN(ps)||Number.isNaN(pe))return J({error:"Invalid date"},400);
+  if(cat&&!await q(c,"SELECT 1 FROM hashtag_categories WHERE id=?",cat).first())return J({error:"Category not found"},400);
+  await q(c,"INSERT INTO hashtags(tag,category_id,description,is_active,is_featured,in_trending,position,promo_start,promo_end,created_by,created_at) VALUES(?,?,?,?,?,?,COALESCE((SELECT MAX(position)+1 FROM hashtags),0),?,?,?,?)",tag,cat,str(b.description,200),b.active===false?0:1,b.featured?1:0,b.trending?1:0,ps,pe,c.u.id,now()).run();
+  if(b.notify&&(b.featured||b.trending)&&b.active!==false)await dsAnnounce(c,`New ${b.featured?"featured":"trending"} hashtag: #${tag}`,"tag:"+tag);
+  await dsLog(c,"hashtag.add","#"+tag);return J({ok:true},201)});
+route("PATCH","/admin/hashtags/(\\d+)",async c=>{adm(c);const b=await body(c.req),id=+c.p[0],h=await q(c,"SELECT * FROM hashtags WHERE id=?",id).first();if(!h)return J({error:"Not found"},404);
+  const s=[],v=[],set=(k,x)=>{s.push(k+"=?");v.push(x)};
+  if(b.description!==undefined)set("description",str(b.description,200));
+  if(b.categoryId!==undefined){const cat=Math.floor(+b.categoryId)||null;if(cat&&!await q(c,"SELECT 1 FROM hashtag_categories WHERE id=?",cat).first())return J({error:"Category not found"},400);set("category_id",cat)}
+  if(b.active!==undefined)set("is_active",b.active?1:0);if(b.featured!==undefined)set("is_featured",b.featured?1:0);if(b.trending!==undefined)set("in_trending",b.trending?1:0);
+  for(const[k,col]of[["promoStart","promo_start"],["promoEnd","promo_end"]])if(b[k]!==undefined){const t=mkTime(b[k]);if(Number.isNaN(t))return J({error:"Invalid date"},400);set(col,t)}
+  if(s.length)await q(c,`UPDATE hashtags SET ${s.join(",")} WHERE id=?`,...v,id).run();
+  const now_f=b.featured!==undefined?!!b.featured:!!h.is_featured,now_t=b.trending!==undefined?!!b.trending:!!h.in_trending,act=b.active!==undefined?!!b.active:!!h.is_active;
+  if(b.notify&&act&&((now_f&&!h.is_featured)||(now_t&&!h.in_trending)))await dsAnnounce(c,`New ${now_f&&!h.is_featured?"featured":"trending"} hashtag: #${h.tag}`,"tag:"+h.tag);
+  await dsLog(c,"hashtag.edit","#"+h.tag);return J({ok:true})});
+route("POST","/admin/hashtags/order",async c=>{adm(c);const b=await body(c.req),ids=(Array.isArray(b.ids)?b.ids:[]).slice(0,200).map(x=>Math.floor(+x)).filter(x=>x>0);
+  if(ids.length)await c.env.DB.batch(ids.map((id,i)=>q(c,"UPDATE hashtags SET position=? WHERE id=?",i,id)));await dsLog(c,"hashtag.order",ids.length+" tags");return J({ok:true})});
+route("DELETE","/admin/hashtags/(\\d+)",async c=>{adm(c);const h=await q(c,"SELECT tag FROM hashtags WHERE id=?",+c.p[0]).first();if(!h)return J({error:"Not found"},404);
+  await q(c,"DELETE FROM hashtags WHERE id=?",+c.p[0]).run();await dsLog(c,"hashtag.delete","#"+h.tag);return J({ok:true})});
+route("POST","/admin/hashtags/(\\d+)/announce",async c=>{adm(c);const h=await q(c,"SELECT tag,is_active a,is_featured f FROM hashtags WHERE id=?",+c.p[0]).first();if(!h)return J({error:"Not found"},404);if(!h.a)return J({error:"Turn the hashtag on before announcing it"},400);
+  await dsAnnounce(c,`${h.f?"Featured":"Trending"} hashtag: #${h.tag}`,"tag:"+h.tag);await dsLog(c,"hashtag.announce","#"+h.tag);return J({ok:true})});
+route("GET","/admin/hashtags/(\\d+)/posts",async c=>{adm(c);const h=await q(c,"SELECT tag FROM hashtags WHERE id=?",+c.p[0]).first();if(!h)return J({error:"Not found"},404);
+  return J({tag:h.tag,posts:(await q(c,"SELECT p.id,substr(p.body,1,140) body,p.created_at t,u.name,u.username FROM post_tags x JOIN posts p ON p.id=x.post_id JOIN users u ON u.id=p.author_id WHERE x.tag=? ORDER BY p.id DESC LIMIT 20",h.tag).all()).results})});
+route("POST","/admin/hashtag-categories",async c=>{adm(c);const b=await body(c.req),n=str(b.name,40);if(n.length<2)return J({error:"Enter a category name"},400);
+  if(await q(c,"SELECT 1 FROM hashtag_categories WHERE LOWER(name)=LOWER(?)",n).first())return J({error:"That category already exists"},409);
+  await q(c,"INSERT INTO hashtag_categories(name,position,is_active,created_at) VALUES(?,COALESCE((SELECT MAX(position)+1 FROM hashtag_categories),0),1,?)",n,now()).run();await dsLog(c,"hashtag.category.add",n);return J({ok:true},201)});
+route("PATCH","/admin/hashtag-categories/(\\d+)",async c=>{adm(c);const b=await body(c.req),id=+c.p[0];if(!await q(c,"SELECT 1 FROM hashtag_categories WHERE id=?",id).first())return J({error:"Not found"},404);
+  if(b.name!==undefined){const n=str(b.name,40);if(n.length<2)return J({error:"Enter a category name"},400);await q(c,"UPDATE hashtag_categories SET name=? WHERE id=?",n,id).run()}
+  if(b.active!==undefined)await q(c,"UPDATE hashtag_categories SET is_active=? WHERE id=?",b.active?1:0,id).run();await dsLog(c,"hashtag.category.edit","#"+id);return J({ok:true})});
+route("DELETE","/admin/hashtag-categories/(\\d+)",async c=>{adm(c);await q(c,"DELETE FROM hashtag_categories WHERE id=?",+c.p[0]).run();await dsLog(c,"hashtag.category.delete","#"+c.p[0]);return J({ok:true})});
+
+route("GET","/admin/discover",async c=>{adm(c);
+  const fi=(await q(c,"SELECT f.id,f.kind,f.ref,f.starts_at ss,f.ends_at ee,(CASE f.kind WHEN 'post' THEN (SELECT substr(body,1,80) FROM posts WHERE id=CAST(f.ref AS INTEGER)) ELSE (SELECT name FROM users WHERE id=f.ref) END) label FROM featured_items f ORDER BY f.kind,f.position,f.id").all()).results;
+  return J({cfg:await dsCfg(c),featured:fi.map(x=>({id:x.id,kind:x.kind,ref:x.ref,label:x.label||"(removed)",startsAt:x.ss,endsAt:x.ee}))})});
+route("GET","/admin/discover/find",async c=>{adm(c);const p=c.url.searchParams,s="%"+str(p.get("q"),60).toLowerCase().replace(/[%_]/g,"")+"%";
+  if(p.get("kind")==="creator")return J({items:(await q(c,"SELECT id,name,username FROM users WHERE status='active' AND (LOWER(name) LIKE ?1 OR username LIKE ?1) ORDER BY name LIMIT 10",s).all()).results.map(x=>({ref:x.id,label:x.name+" (@"+x.username+")"}))});
+  return J({items:(await q(c,"SELECT p.id,substr(p.body,1,70) b,u.name FROM posts p JOIN users u ON u.id=p.author_id WHERE LOWER(p.body) LIKE ?1 ORDER BY p.id DESC LIMIT 10",s).all()).results.map(x=>({ref:String(x.id),label:`${x.b.trim()||"(picture)"} — ${x.name}`}))})});
+route("POST","/admin/discover/featured",async c=>{adm(c);const b=await body(c.req),kind=b.kind==="creator"?"creator":b.kind==="post"?"post":"",ref=str(b.ref,80),ss=mkTime(b.startsAt),ee=mkTime(b.endsAt);
+  if(!kind||!ref)return J({error:"Choose what to feature"},400);if(Number.isNaN(ss)||Number.isNaN(ee)||(ss&&ee&&ee<ss))return J({error:"Check the start and end dates"},400);
+  if(!await q(c,kind==="post"?"SELECT 1 FROM posts WHERE id=?":"SELECT 1 FROM users WHERE id=? AND status='active'",ref).first())return J({error:"Not found"},404);
+  await q(c,"INSERT INTO featured_items(kind,ref,position,starts_at,ends_at,created_at) VALUES(?,?,COALESCE((SELECT MAX(position)+1 FROM featured_items WHERE kind=?),0),?,?,?) ON CONFLICT(kind,ref) DO UPDATE SET starts_at=excluded.starts_at,ends_at=excluded.ends_at",kind,ref,kind,ss,ee,now()).run();
+  await dsLog(c,"discover.feature",kind+" "+ref);return J({ok:true},201)});
+route("DELETE","/admin/discover/featured/(\\d+)",async c=>{adm(c);await q(c,"DELETE FROM featured_items WHERE id=?",+c.p[0]).run();await dsLog(c,"discover.unfeature","#"+c.p[0]);return J({ok:true})});
+route("POST","/admin/discover/config",async c=>{adm(c);const b=await body(c.req),cur=await dsCfg(c),num=(v,lo,hi,d)=>{const n=Math.floor(+v);return Number.isFinite(n)&&n>=lo&&n<=hi?n:d};
+  const cfg={days:num(b.days,1,30,cur.days),minUnique:num(b.minUnique,1,20,cur.minUnique),minAuthors:num(b.minAuthors,1,20,cur.minAuthors),reportLimit:num(b.reportLimit,1,20,cur.reportLimit),sections:{...cur.sections}};
+  for(const k of Object.keys(DSDEF.sections))if(b.sections&&b.sections[k]!==undefined)cfg.sections[k]=b.sections[k]?1:0;
+  await q(c,"INSERT INTO app_settings(key,value) VALUES('discover_cfg',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",JSON.stringify(cfg)).run();await dsLog(c,"discover.config",JSON.stringify(cfg));return J(cfg)});
+
+// ---------- Sound Library and Effects Library ----------
+// Sounds are audio files (or links) the Admin has the right to use. A post stores which sound and effect it uses; the app plays the sound in step
+// with the video and applies the effect as a picture filter while viewing. The original picture or video is never changed.
+const FXP={grayscale:[0,100,0,"%"],sepia:[0,100,0,"%"],saturate:[0,300,100,"%"],contrast:[0,200,100,"%"],brightness:[0,200,100,"%"],hue:[-180,180,0,"deg"],blur:[0,5,0,"px"]};
+const fxClean=p=>{const o={};for(const[k,[lo,hi,d]]of Object.entries(FXP)){const n=typeof(p&&p[k])==="number"||/^-?\d+(\.\d+)?$/.test(String(p&&p[k]))?Number(p[k]):NaN;o[k]=Number.isFinite(n)?Math.round(Math.min(hi,Math.max(lo,n))*100)/100:d}return o};
+const fxCss=o=>{const a=[];for(const[k,[,,d,u]]of Object.entries(FXP))if(o[k]!==d)a.push((k==="hue"?"hue-rotate":k)+"("+o[k]+u+")");return a.join(" ")||"none"};
+const FXSEED=[["Vivid","Color",{saturate:140,contrast:110}],["Warm","Color",{sepia:25,saturate:130,hue:-10}],["Cool","Color",{hue:15,saturate:110,brightness:105}],["Bright","Color",{brightness:120,contrast:105}],["Vintage","Vintage",{sepia:50,contrast:95,brightness:105}],["Fade","Vintage",{contrast:85,brightness:110,saturate:80}],["Black & White","Black & White",{grayscale:100}],["Noir","Black & White",{grayscale:100,contrast:140}],["Dream","Mood",{blur:.6,brightness:110,saturate:120}]];
+async function sxSchema(env){
+  const D=env.DB,r=s=>D.prepare(s);
+  await D.batch([
+    r("CREATE TABLE IF NOT EXISTS sound_categories(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,position INTEGER NOT NULL DEFAULT 0,is_active INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL)"),
+    r("CREATE TABLE IF NOT EXISTS sounds(id INTEGER PRIMARY KEY AUTOINCREMENT,title TEXT NOT NULL,artist TEXT,category_id INTEGER REFERENCES sound_categories(id) ON DELETE SET NULL,description TEXT,audio_key TEXT,audio_url TEXT,cover_key TEXT,duration INTEGER,source TEXT NOT NULL,license TEXT NOT NULL,license_ok INTEGER NOT NULL DEFAULT 0,is_active INTEGER NOT NULL DEFAULT 1,is_featured INTEGER NOT NULL DEFAULT 0,in_trending INTEGER NOT NULL DEFAULT 0,position INTEGER NOT NULL DEFAULT 0,visibility TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','hidden')),created_by TEXT REFERENCES users(id) ON DELETE SET NULL,created_at INTEGER NOT NULL)"),
+    r("CREATE INDEX IF NOT EXISTS idx_sounds_list ON sounds(is_active,visibility,is_featured)"),
+    r("CREATE TABLE IF NOT EXISTS sound_favorites(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,sound_id INTEGER NOT NULL REFERENCES sounds(id) ON DELETE CASCADE,created_at INTEGER NOT NULL,PRIMARY KEY(user_id,sound_id))"),
+    r("CREATE TABLE IF NOT EXISTS effect_categories(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,position INTEGER NOT NULL DEFAULT 0,is_active INTEGER NOT NULL DEFAULT 1,created_at INTEGER NOT NULL)"),
+    r("CREATE TABLE IF NOT EXISTS effects(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,description TEXT,category_id INTEGER REFERENCES effect_categories(id) ON DELETE SET NULL,params TEXT NOT NULL,css TEXT NOT NULL,is_active INTEGER NOT NULL DEFAULT 1,is_featured INTEGER NOT NULL DEFAULT 0,position INTEGER NOT NULL DEFAULT 0,visibility TEXT NOT NULL DEFAULT 'public' CHECK(visibility IN ('public','hidden')),created_by TEXT REFERENCES users(id) ON DELETE SET NULL,created_at INTEGER NOT NULL)"),
+    r("CREATE TABLE IF NOT EXISTS effect_favorites(user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,effect_id INTEGER NOT NULL REFERENCES effects(id) ON DELETE CASCADE,created_at INTEGER NOT NULL,PRIMARY KEY(user_id,effect_id))")]);
+  const cols=(await r("PRAGMA table_info(posts)").all()).results.map(x=>x.name);
+  for(const[n,t]of[["sound_id","INTEGER"],["sound_mute","INTEGER NOT NULL DEFAULT 0"],["effect_id","INTEGER"]])if(!cols.includes(n))await r(`ALTER TABLE posts ADD COLUMN ${n} ${t}`).run();
+  await r("CREATE INDEX IF NOT EXISTS idx_posts_sound ON posts(sound_id)").run();
+  if(!(await r("SELECT COUNT(*) n FROM sound_categories").first()).n)await D.batch(["Music","Instrumental","Voice","Sound effects"].map((n,i)=>r("INSERT INTO sound_categories(name,position,is_active,created_at) VALUES(?,?,1,?)").bind(n,i,now())));
+  if(!(await r("SELECT COUNT(*) n FROM effect_categories").first()).n){
+    await D.batch(["Color","Vintage","Black & White","Mood"].map((n,i)=>r("INSERT INTO effect_categories(name,position,is_active,created_at) VALUES(?,?,1,?)").bind(n,i,now())));
+    await D.batch(FXSEED.map(([n,c,p],i)=>{const o=fxClean(p);return r("INSERT INTO effects(name,category_id,params,css,position,created_at) SELECT ?,id,?,?,?,? FROM effect_categories WHERE name=?").bind(n,JSON.stringify(o),fxCss(o),i,now(),c)}))}}
+const sniffAudio=h=>{if(h[0]===0x49&&h[1]===0x44&&h[2]===0x33)return"audio/mpeg";if(h[0]===0xFF&&(h[1]&0xE0)===0xE0)return"audio/mpeg";if(h[4]===0x66&&h[5]===0x74&&h[6]===0x79&&h[7]===0x70)return"audio/mp4";if(h[0]===0x4F&&h[1]===0x67&&h[2]===0x67&&h[3]===0x53)return"audio/ogg";if(h[0]===0x52&&h[1]===0x49&&h[2]===0x46&&h[3]===0x46&&h[8]===0x57&&h[9]===0x41&&h[10]===0x56&&h[11]===0x45)return"audio/wav";return""};
+const SDSEL="s.id,s.title,s.artist,s.description,s.category_id,(SELECT name FROM sound_categories WHERE id=s.category_id) cname,s.audio_key,s.audio_url,s.cover_key,s.duration,s.source,s.license,s.is_active,s.is_featured,s.in_trending,s.visibility,s.position,(SELECT COUNT(DISTINCT p.author_id) FROM posts p WHERE p.sound_id=s.id) authors,(SELECT COUNT(*) FROM posts p WHERE p.sound_id=s.id) vids,EXISTS(SELECT 1 FROM sound_favorites f WHERE f.sound_id=s.id AND f.user_id=?1) fav";
+const sdOut=r=>({id:r.id,title:r.title,artist:r.artist||"",desc:r.description||"",cat:r.category_id,catName:r.cname||"",cover:mediaUrl(r.cover_key),url:r.audio_url||mediaUrl(r.audio_key),duration:r.duration||0,source:r.source,license:r.license,featured:!!r.is_featured,trending:!!r.in_trending,uses:r.authors||0,videos:r.vids||0,saved:!!r.fav});
+const fxOut=r=>({id:r.id,name:r.name,desc:r.description||"",cat:r.category_id,catName:r.cname||"",css:r.css,params:JSON.parse(r.params||"{}"),featured:!!r.is_featured,uses:r.authors||0,saved:!!r.fav});
+const FXSEL="e.id,e.name,e.description,e.category_id,(SELECT name FROM effect_categories WHERE id=e.category_id) cname,e.params,e.css,e.is_active,e.is_featured,e.position,e.visibility,(SELECT COUNT(DISTINCT p.author_id) FROM posts p WHERE p.effect_id=e.id) authors,EXISTS(SELECT 1 FROM effect_favorites f WHERE f.effect_id=e.id AND f.user_id=?1) fav";
+async function sxTrending(c,u,cfg){
+  const n=now(),off=(await q(c,`SELECT ${SDSEL} FROM sounds s WHERE s.is_active=1 AND s.visibility='public' AND s.in_trending=1 ORDER BY s.position,s.id LIMIT 12`,u.id).all()).results;
+  const ex=new Set(off.map(x=>x.id));
+  const ris=(await q(c,`SELECT s.id,COUNT(DISTINCT CASE WHEN p.created_at>?2 THEN p.author_id END) a_now,COUNT(DISTINCT CASE WHEN p.created_at<=?2 AND p.created_at>?3 THEN p.author_id END) a_prev FROM sounds s JOIN posts p ON p.sound_id=s.id JOIN users a ON a.id=p.author_id WHERE s.is_active=1 AND s.visibility='public' AND p.created_at>?3 AND a.status='active' AND (SELECT COUNT(*) FROM reports r WHERE r.post_id=p.id AND r.resolved=0)<?4 GROUP BY s.id HAVING a_now>=?5 ORDER BY a_now DESC,s.id DESC LIMIT 8`,u.id,n-cfg.days*864e5,n-2*cfg.days*864e5,cfg.reportLimit,cfg.minAuthors).all()).results.filter(x=>!ex.has(x.id));
+  let rs=[];if(ris.length){const m=Object.fromEntries((await q(c,`SELECT ${SDSEL} FROM sounds s WHERE s.id IN (SELECT value FROM json_each(?2))`,u.id,J2(ris.map(x=>x.id))).all()).results.map(x=>[x.id,x]));rs=ris.map(x=>({...sdOut(m[x.id]),recent:x.a_now,trend:x.a_now-x.a_prev}))}
+  return{official:off.map(sdOut),rising:rs}}
+
+route("POST","/admin/sounds/upload",async c=>{const u=adm(c);
+  if(+(c.req.headers.get("Content-Length")||0)>7e6)return J({error:"The audio file is too large (6 MB maximum)"},413);
+  const f=(await c.req.formData()).get("file");if(!f||typeof f==="string")return J({error:"No file"},400);if(f.size>6e6)return J({error:"The audio file is too large (6 MB maximum)"},413);
+  const ct=sniffAudio(new Uint8Array(await f.slice(0,12).arrayBuffer()));if(!ct)return J({error:"Use an MP3, M4A, OGG or WAV audio file"},400);
+  const key=`sounds/${crypto.randomUUID()}`;await bucket(c.env).put(key,await f.arrayBuffer(),{httpMetadata:{contentType:ct}});
+  await q(c,"INSERT INTO media(key,owner_id,scope,conv_id,kind,created_at,market) VALUES(?,?,'post',NULL,'audio',?,0)",key,u.id,now()).run();return J({key,url:mediaUrl(key)},201)});
+
+route("GET","/sounds",async c=>{const u=need(c),p=c.url.searchParams,pg=Math.min(100,Math.max(0,Math.floor(+p.get("page"))||0)),b=[u.id],w=["s.is_active=1","s.visibility='public'"],view=p.get("view")||"all";
+  const s=str(p.get("q"),60).toLowerCase().replace(/[%_]/g,"");if(s){b.push("%"+s+"%");w.push(`(LOWER(s.title) LIKE ?${b.length} OR LOWER(COALESCE(s.artist,'')) LIKE ?${b.length})`)}
+  const cat=Math.floor(+p.get("cat"))||0;if(cat){b.push(cat);w.push("s.category_id=?"+b.length)}
+  if(view==="featured")w.push("s.is_featured=1");else if(view==="trending")w.push("s.in_trending=1");else if(view==="saved")w.push("EXISTS(SELECT 1 FROM sound_favorites f WHERE f.sound_id=s.id AND f.user_id=?1)");
+  const rs=(await q(c,`SELECT ${SDSEL} FROM sounds s WHERE ${w.join(" AND ")} ORDER BY s.is_featured DESC,s.in_trending DESC,authors DESC,s.id DESC LIMIT 31 OFFSET ${pg*30}`,...b).all()).results;
+  return J({sounds:rs.slice(0,30).map(sdOut),more:rs.length>30,categories:(await q(c,"SELECT id,name FROM sound_categories WHERE is_active=1 ORDER BY position,id").all()).results})});
+route("GET","/sounds/(\\d+)",async c=>{const u=need(c),id=+c.p[0],r=await q(c,`SELECT ${SDSEL} FROM sounds s WHERE s.id=?2 AND s.is_active=1 AND s.visibility='public'`,u.id,id).first();if(!r)return J({error:"Sound not found"},404);
+  const cfg=await dsCfg(c),d=await shapePosts(c,(await q(c,`${PSEL} WHERE p.sound_id=?3 AND EXISTS(SELECT 1 FROM post_media m WHERE m.post_id=p.id AND m.kind='video') AND ${VIS} AND (SELECT COUNT(*) FROM reports x WHERE x.post_id=p.id AND x.resolved=0)<?4 ORDER BY p.id DESC LIMIT 24`,0,u.id,id,cfg.reportLimit).all()).results);
+  return J({sound:sdOut(r),...d})});
+route("POST","/sounds/(\\d+)/favorite",async c=>{const u=need(c),id=+c.p[0];if(!await q(c,"SELECT 1 FROM sounds WHERE id=? AND is_active=1 AND visibility='public'",id).first())return J({error:"Sound not found"},404);
+  const has=await q(c,"SELECT 1 FROM sound_favorites WHERE user_id=? AND sound_id=?",u.id,id).first();if(has)await q(c,"DELETE FROM sound_favorites WHERE user_id=? AND sound_id=?",u.id,id).run();else await q(c,"INSERT INTO sound_favorites(user_id,sound_id,created_at) VALUES(?,?,?)",u.id,id,now()).run();return J({saved:!has})});
+route("GET","/effects",async c=>{const u=need(c),p=c.url.searchParams,b=[u.id],w=["e.is_active=1","e.visibility='public'"],view=p.get("view")||"all";
+  const s=str(p.get("q"),60).toLowerCase().replace(/[%_]/g,"");if(s){b.push("%"+s+"%");w.push("(LOWER(e.name) LIKE ?"+b.length+")")}
+  const cat=Math.floor(+p.get("cat"))||0;if(cat){b.push(cat);w.push("e.category_id=?"+b.length)}
+  if(view==="featured")w.push("e.is_featured=1");else if(view==="saved")w.push("EXISTS(SELECT 1 FROM effect_favorites f WHERE f.effect_id=e.id AND f.user_id=?1)");
+  return J({effects:(await q(c,`SELECT ${FXSEL} FROM effects e WHERE ${w.join(" AND ")} ORDER BY e.is_featured DESC,e.position,e.id LIMIT 100`,...b).all()).results.map(fxOut),categories:(await q(c,"SELECT id,name FROM effect_categories WHERE is_active=1 ORDER BY position,id").all()).results})});
+route("POST","/effects/(\\d+)/favorite",async c=>{const u=need(c),id=+c.p[0];if(!await q(c,"SELECT 1 FROM effects WHERE id=? AND is_active=1 AND visibility='public'",id).first())return J({error:"Effect not found"},404);
+  const has=await q(c,"SELECT 1 FROM effect_favorites WHERE user_id=? AND effect_id=?",u.id,id).first();if(has)await q(c,"DELETE FROM effect_favorites WHERE user_id=? AND effect_id=?",u.id,id).run();else await q(c,"INSERT INTO effect_favorites(user_id,effect_id,created_at) VALUES(?,?,?)",u.id,id,now()).run();return J({saved:!has})});
+
+// ---- Sound Library management (Admin only) ----
+const sdAdmin=r=>({...sdOut(r),active:!!r.is_active,visibility:r.visibility,pos:r.position,license:r.license,source:r.source,external:!!r.audio_url});
+async function sdDropFiles(c,r){for(const k of[r.audio_key,r.cover_key].filter(Boolean)){if(!await q(c,"SELECT 1 FROM sounds WHERE (audio_key=?1 OR cover_key=?1) AND id<>?2",k,r.id).first()){await bucket(c.env).delete(k);await q(c,"DELETE FROM media WHERE key=?",k).run()}}}
+route("GET","/admin/sounds",async c=>{const u=adm(c),s="%"+str(c.url.searchParams.get("q"),60).toLowerCase().replace(/[%_]/g,"")+"%";
+  const[cs,ss]=(await c.env.DB.batch([q(c,"SELECT id,name,is_active a,(SELECT COUNT(*) FROM sounds WHERE category_id=sound_categories.id) n FROM sound_categories ORDER BY position,id"),q(c,`SELECT ${SDSEL} FROM sounds s WHERE LOWER(s.title) LIKE ?2 OR LOWER(COALESCE(s.artist,'')) LIKE ?2 ORDER BY s.in_trending DESC,s.position,s.id DESC LIMIT 200`,u.id,s)])).map(x=>x.results);
+  return J({categories:cs.map(x=>({id:x.id,name:x.name,active:!!x.a,count:x.n})),sounds:ss.map(sdAdmin)})});
+const sdFields=async(c,b,cur)=>{ // validates the fields shared by create and edit; returns {err} or {set:{column:value}}
+  const set={},ck=async k=>k&&await q(c,"SELECT 1 FROM media WHERE key=? AND scope='post'",k).first();
+  if(b.title!==undefined){const t=str(b.title,80);if(t.length<2)return{err:"Enter the sound title"};set.title=t}
+  if(b.artist!==undefined)set.artist=str(b.artist,80);if(b.description!==undefined)set.description=str(b.description,300);
+  if(b.source!==undefined){const t=str(b.source,160);if(t.length<2)return{err:"Say where the audio comes from"};set.source=t}
+  if(b.license!==undefined){const t=str(b.license,160);if(t.length<2)return{err:"Write the licence or permission (for example: Owned by Safana Connect)"};set.license=t}
+  if(b.categoryId!==undefined){const k=Math.floor(+b.categoryId)||null;if(k&&!await q(c,"SELECT 1 FROM sound_categories WHERE id=?",k).first())return{err:"Category not found"};set.category_id=k}
+  if(b.duration!==undefined){const d=Math.floor(+b.duration);set.duration=d>=1&&d<=600?d:null}
+  if(b.audioKey!==undefined&&b.audioKey){if(!await q(c,"SELECT 1 FROM media WHERE key=? AND kind='audio'",str(b.audioKey,120)).first())return{err:"Upload the audio file again"};set.audio_key=str(b.audioKey,120);set.audio_url=null}
+  if(b.audioUrl!==undefined&&b.audioUrl){const t=str(b.audioUrl,300);if(!/^https:\/\/[^\s"'<>]{4,280}$/.test(t))return{err:"The audio link must start with https://"};set.audio_url=t;set.audio_key=null}
+  if(b.coverKey!==undefined){if(b.coverKey&&!await ck(str(b.coverKey,120)))return{err:"Upload the cover picture again"};set.cover_key=b.coverKey?str(b.coverKey,120):null}
+  for(const[k,col]of[["active","is_active"],["featured","is_featured"],["trending","in_trending"]])if(b[k]!==undefined)set[col]=b[k]?1:0;
+  if(b.visibility!==undefined){if(!["public","hidden"].includes(b.visibility))return{err:"Invalid visibility"};set.visibility=b.visibility}
+  return{set}};
+route("POST","/admin/sounds",async c=>{const u=adm(c),b=await body(c.req);
+  if(!b.licenseOk)return J({error:"Confirm that Safana Connect has the right to use this audio"},400);
+  if(!b.audioKey&&!b.audioUrl)return J({error:"Add the audio file or a link to it"},400);
+  const r=await sdFields(c,{...b,title:b.title||"",source:b.source||"",license:b.license||""},null);if(r.err)return J({error:r.err},400);const s=r.set;
+  const id=(await q(c,"INSERT INTO sounds(title,artist,category_id,description,audio_key,audio_url,cover_key,duration,source,license,license_ok,is_active,is_featured,in_trending,position,created_by,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,1,?,?,?,COALESCE((SELECT MAX(position)+1 FROM sounds),0),?,?)",s.title,s.artist||"",s.category_id||null,s.description||"",s.audio_key||null,s.audio_url||null,s.cover_key||null,s.duration||null,s.source,s.license,s.is_active===0?0:1,s.is_featured||0,s.in_trending||0,u.id,now()).run()).meta.last_row_id;
+  if(b.notify&&s.is_active!==0&&(s.in_trending||s.is_featured))await dsAnnounce(c,`New ${s.in_trending?"trending":"featured"} sound: ${s.title}`,"sound:"+id,"sound");
+  await dsLog(c,"sound.add",s.title);return J({ok:true,id},201)});
+route("PATCH","/admin/sounds/(\\d+)",async c=>{adm(c);const b=await body(c.req),id=+c.p[0],cur=await q(c,"SELECT * FROM sounds WHERE id=?",id).first();if(!cur)return J({error:"Not found"},404);
+  const r=await sdFields(c,b,cur);if(r.err)return J({error:r.err},400);const s=r.set,k=Object.keys(s);
+  if(k.length)await q(c,`UPDATE sounds SET ${k.map(x=>x+"=?").join(",")} WHERE id=?`,...k.map(x=>s[x]),id).run();
+  if(s.cover_key!==undefined&&cur.cover_key&&cur.cover_key!==s.cover_key)await sdDropFiles(c,{id,audio_key:null,cover_key:cur.cover_key});
+  if(s.audio_key!==undefined&&cur.audio_key&&cur.audio_key!==s.audio_key||s.audio_url&&cur.audio_key)await sdDropFiles(c,{id,audio_key:cur.audio_key,cover_key:null});
+  const act=s.is_active!==undefined?!!s.is_active:!!cur.is_active;if(b.notify&&act&&((s.in_trending&&!cur.in_trending)||(s.is_featured&&!cur.is_featured)))await dsAnnounce(c,`New ${s.in_trending?"trending":"featured"} sound: ${s.title||cur.title}`,"sound:"+id,"sound");
+  await dsLog(c,"sound.edit",cur.title);return J({ok:true})});
+route("POST","/admin/sounds/order",async c=>{adm(c);const b=await body(c.req),ids=(Array.isArray(b.ids)?b.ids:[]).slice(0,200).map(x=>Math.floor(+x)).filter(x=>x>0);
+  if(ids.length)await c.env.DB.batch(ids.map((id,i)=>q(c,"UPDATE sounds SET position=? WHERE id=?",i,id)));await dsLog(c,"sound.order",ids.length+" sounds");return J({ok:true})});
+route("POST","/admin/sounds/(\\d+)/announce",async c=>{adm(c);const s=await q(c,"SELECT id,title,is_active a,in_trending t FROM sounds WHERE id=?",+c.p[0]).first();if(!s)return J({error:"Not found"},404);if(!s.a)return J({error:"Turn the sound on before announcing it"},400);
+  await dsAnnounce(c,`${s.t?"Trending":"New"} sound: ${s.title}`,"sound:"+s.id,"sound");await dsLog(c,"sound.announce",s.title);return J({ok:true})});
+route("DELETE","/admin/sounds/(\\d+)",async c=>{adm(c);const s=await q(c,"SELECT * FROM sounds WHERE id=?",+c.p[0]).first();if(!s)return J({error:"Not found"},404);
+  await q(c,"UPDATE posts SET sound_id=NULL WHERE sound_id=?",s.id).run();await q(c,"DELETE FROM sounds WHERE id=?",s.id).run();await sdDropFiles(c,s);await dsLog(c,"sound.delete",s.title);return J({ok:true})});
+route("GET","/admin/sounds/(\\d+)/posts",async c=>{adm(c);const s=await q(c,"SELECT title FROM sounds WHERE id=?",+c.p[0]).first();if(!s)return J({error:"Not found"},404);
+  return J({title:s.title,posts:(await q(c,"SELECT p.id,substr(p.body,1,120) body,p.created_at t,u.name,u.username FROM posts p JOIN users u ON u.id=p.author_id WHERE p.sound_id=? ORDER BY p.id DESC LIMIT 20",+c.p[0]).all()).results})});
+for(const[kind,tbl]of[["sound","sound_categories"],["effect","effect_categories"]]){
+  route("POST",`/admin/${kind}-categories`,async c=>{adm(c);const b=await body(c.req),n=str(b.name,40);if(n.length<2)return J({error:"Enter a category name"},400);if(await q(c,`SELECT 1 FROM ${tbl} WHERE LOWER(name)=LOWER(?)`,n).first())return J({error:"That category already exists"},409);
+    await q(c,`INSERT INTO ${tbl}(name,position,is_active,created_at) VALUES(?,COALESCE((SELECT MAX(position)+1 FROM ${tbl}),0),1,?)`,n,now()).run();await dsLog(c,kind+".category.add",n);return J({ok:true},201)});
+  route("PATCH",`/admin/${kind}-categories/(\\d+)`,async c=>{adm(c);const b=await body(c.req),id=+c.p[0];if(!await q(c,`SELECT 1 FROM ${tbl} WHERE id=?`,id).first())return J({error:"Not found"},404);
+    if(b.name!==undefined){const n=str(b.name,40);if(n.length<2)return J({error:"Enter a category name"},400);await q(c,`UPDATE ${tbl} SET name=? WHERE id=?`,n,id).run()}if(b.active!==undefined)await q(c,`UPDATE ${tbl} SET is_active=? WHERE id=?`,b.active?1:0,id).run();return J({ok:true})});
+  route("DELETE",`/admin/${kind}-categories/(\\d+)`,async c=>{adm(c);await q(c,`DELETE FROM ${tbl} WHERE id=?`,+c.p[0]).run();await dsLog(c,kind+".category.delete","#"+c.p[0]);return J({ok:true})})}
+
+// ---- Effects Library management (Admin only). An effect is a set of picture-filter numbers; the server turns them into safe CSS. ----
+const fxAdmin=r=>({...fxOut(r),active:!!r.is_active,visibility:r.visibility,pos:r.position});
+route("GET","/admin/effects",async c=>{const u=adm(c);
+  const[cs,es]=(await c.env.DB.batch([q(c,"SELECT id,name,is_active a,(SELECT COUNT(*) FROM effects WHERE category_id=effect_categories.id) n FROM effect_categories ORDER BY position,id"),q(c,`SELECT ${FXSEL} FROM effects e ORDER BY e.position,e.id LIMIT 200`,u.id)])).map(x=>x.results);
+  return J({categories:cs.map(x=>({id:x.id,name:x.name,active:!!x.a,count:x.n})),effects:es.map(fxAdmin),limits:Object.fromEntries(Object.entries(FXP).map(([k,[lo,hi,d]])=>[k,{min:lo,max:hi,def:d}]))})});
+route("POST","/admin/effects",async c=>{const u=adm(c),b=await body(c.req),n=str(b.name,40);if(n.length<2)return J({error:"Enter the effect name"},400);
+  const cat=Math.floor(+b.categoryId)||null;if(cat&&!await q(c,"SELECT 1 FROM effect_categories WHERE id=?",cat).first())return J({error:"Category not found"},400);
+  const o=fxClean(b.params),css=fxCss(o);if(css==="none")return J({error:"Change at least one slider, or the effect does nothing"},400);
+  const id=(await q(c,"INSERT INTO effects(name,description,category_id,params,css,is_active,is_featured,position,created_by,created_at) VALUES(?,?,?,?,?,?,?,COALESCE((SELECT MAX(position)+1 FROM effects),0),?,?)",n,str(b.description,200),cat,JSON.stringify(o),css,b.active===false?0:1,b.featured?1:0,u.id,now()).run()).meta.last_row_id;
+  if(b.notify&&b.active!==false)await dsAnnounce(c,`New effect: ${n}`,"effect:"+id,"effect");await dsLog(c,"effect.add",n);return J({ok:true,id},201)});
+route("PATCH","/admin/effects/(\\d+)",async c=>{adm(c);const b=await body(c.req),id=+c.p[0],cur=await q(c,"SELECT * FROM effects WHERE id=?",id).first();if(!cur)return J({error:"Not found"},404);const s={};
+  if(b.name!==undefined){const n=str(b.name,40);if(n.length<2)return J({error:"Enter the effect name"},400);s.name=n}if(b.description!==undefined)s.description=str(b.description,200);
+  if(b.categoryId!==undefined){const k=Math.floor(+b.categoryId)||null;if(k&&!await q(c,"SELECT 1 FROM effect_categories WHERE id=?",k).first())return J({error:"Category not found"},400);s.category_id=k}
+  if(b.params!==undefined){const o=fxClean(b.params),css=fxCss(o);if(css==="none")return J({error:"Change at least one slider, or the effect does nothing"},400);s.params=JSON.stringify(o);s.css=css}
+  for(const[k,col]of[["active","is_active"],["featured","is_featured"]])if(b[k]!==undefined)s[col]=b[k]?1:0;
+  if(b.visibility!==undefined){if(!["public","hidden"].includes(b.visibility))return J({error:"Invalid visibility"},400);s.visibility=b.visibility}
+  const k=Object.keys(s);if(k.length)await q(c,`UPDATE effects SET ${k.map(x=>x+"=?").join(",")} WHERE id=?`,...k.map(x=>s[x]),id).run();await dsLog(c,"effect.edit",cur.name);return J({ok:true})});
+route("POST","/admin/effects/order",async c=>{adm(c);const b=await body(c.req),ids=(Array.isArray(b.ids)?b.ids:[]).slice(0,200).map(x=>Math.floor(+x)).filter(x=>x>0);
+  if(ids.length)await c.env.DB.batch(ids.map((id,i)=>q(c,"UPDATE effects SET position=? WHERE id=?",i,id)));return J({ok:true})});
+route("DELETE","/admin/effects/(\\d+)",async c=>{adm(c);const e=await q(c,"SELECT name FROM effects WHERE id=?",+c.p[0]).first();if(!e)return J({error:"Not found"},404);
+  await q(c,"UPDATE posts SET effect_id=NULL WHERE effect_id=?",+c.p[0]).run();await q(c,"DELETE FROM effects WHERE id=?",+c.p[0]).run();await dsLog(c,"effect.delete",e.name);return J({ok:true})});
+
+// ---------- Communities and Groups ----------
+// A group post is an ordinary post with a group_id. Group posts never appear in the main feed, profiles, search, Discover or hashtag pages;
+// they are shown only inside their group, and only to people the group allows (everyone for public groups, members for private groups).
+const GSTAFF=["owner","admin","moderator"],GCATS=["Community","Education","Business","Technology","Sports","Religion","Youth","Agriculture","Health","Entertainment","Other"];
+const GCFGDEF={allowCreate:1,allowPrivate:1,maxPerUser:5};
+const grCfg=async c=>{const r=await q(c,"SELECT value FROM app_settings WHERE key='groups_cfg'").first();let v={};try{v=JSON.parse((r&&r.value)||"{}")}catch(e){}return{...GCFGDEF,...v}};
+async function grSchema(env){
+  const D=env.DB,r=s=>D.prepare(s);
+  await D.batch([
+    r("CREATE TABLE IF NOT EXISTS groups(id INTEGER PRIMARY KEY AUTOINCREMENT,name TEXT NOT NULL,description TEXT,rules TEXT,category TEXT,location TEXT,avatar_key TEXT,cover_key TEXT,privacy TEXT NOT NULL DEFAULT 'public' CHECK(privacy IN ('public','private')),join_mode TEXT NOT NULL DEFAULT 'open' CHECK(join_mode IN ('open','approval')),post_mode TEXT NOT NULL DEFAULT 'direct' CHECK(post_mode IN ('direct','approval')),who_posts TEXT NOT NULL DEFAULT 'members' CHECK(who_posts IN ('members','staff')),status TEXT NOT NULL DEFAULT 'active' CHECK(status IN ('active','suspended')),suspend_reason TEXT,owner_id TEXT NOT NULL REFERENCES users(id),is_featured INTEGER NOT NULL DEFAULT 0,feat_start INTEGER,feat_end INTEGER,created_at INTEGER NOT NULL)"),
+    r("CREATE INDEX IF NOT EXISTS idx_groups_list ON groups(status,privacy)"),
+    r("CREATE TABLE IF NOT EXISTS group_members(group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,role TEXT NOT NULL DEFAULT 'member' CHECK(role IN ('owner','admin','moderator','member')),status TEXT NOT NULL DEFAULT 'member' CHECK(status IN ('member','requested','invited','blocked')),invited_by TEXT,created_at INTEGER NOT NULL,PRIMARY KEY(group_id,user_id))"),
+    r("CREATE INDEX IF NOT EXISTS idx_gm_user ON group_members(user_id,status)"),
+    r("CREATE TABLE IF NOT EXISTS group_reports(id INTEGER PRIMARY KEY AUTOINCREMENT,group_id INTEGER NOT NULL REFERENCES groups(id) ON DELETE CASCADE,reporter_id TEXT REFERENCES users(id) ON DELETE SET NULL,reason TEXT,resolved INTEGER NOT NULL DEFAULT 0,created_at INTEGER NOT NULL)")]);
+  const cols=(await r("PRAGMA table_info(posts)").all()).results.map(x=>x.name);
+  for(const[n,t]of[["group_id","INTEGER"],["gstatus","TEXT NOT NULL DEFAULT 'published'"],["pinned","INTEGER NOT NULL DEFAULT 0"],["announcement","INTEGER NOT NULL DEFAULT 0"]])if(!cols.includes(n))await r(`ALTER TABLE posts ADD COLUMN ${n} ${t}`).run();
+  await r("CREATE INDEX IF NOT EXISTS idx_posts_group ON posts(group_id,gstatus,id DESC)").run()}
+const gMember=(c,gid,uid)=>q(c,"SELECT role,status FROM group_members WHERE group_id=? AND user_id=?",gid,uid).first();
+const gNotify=(c,gid,roles,text,except)=>q(c,`INSERT INTO notifications(user_id,kind,message,ref,created_at) SELECT user_id,'group',?,?,? FROM group_members WHERE group_id=? AND status='member' AND role IN (${roles.map(x=>`'${x}'`).join(",")}) AND user_id<>?`,text,"group:"+gid,now(),gid,except||"").run().then(()=>emit(c.env,{t:"note"}));
+/* Can this person see / act on a post? Posts outside groups: always. Group posts: public group = anyone can read, private = members only, acting needs membership. */
+async function postGate(c,u,id,act){
+  const p=await q(c,"SELECT id,author_id,group_id,gstatus FROM posts WHERE id=?",id).first();if(!p)return{err:J({error:"Not found"},404)};if(!p.group_id)return{p};
+  const g=await q(c,"SELECT privacy,status FROM groups WHERE id=?",p.group_id).first(),m=await gMember(c,p.group_id,u.id),mem=m&&m.status==="member",staff=mem&&GSTAFF.includes(m.role),pa=u.role==="admin";
+  if(!g||(g.status!=="active"&&!pa))return{err:J({error:"Not found"},404)};
+  if(p.gstatus!=="published"&&!(p.author_id===u.id||staff||pa))return{err:J({error:"Not found"},404)};
+  if(g.privacy==="private"&&!mem&&!pa)return{err:J({error:"This post is in a private group"},403)};
+  if(act==="write"&&!mem&&!pa)return{err:J({error:"Join the group to do this"},403)};
+  if(act==="write"&&g.status!=="active")return{err:J({error:"This group is suspended"},403)};
+  return{p,staff:!!(staff||pa)}}
+const GSEL="g.id,g.name,g.description,g.rules,g.category,g.location,g.avatar_key,g.cover_key,g.privacy,g.join_mode,g.post_mode,g.who_posts,g.status,g.suspend_reason,g.owner_id,g.is_featured,g.created_at,(SELECT COUNT(*) FROM group_members m WHERE m.group_id=g.id AND m.status='member') mc,(SELECT role FROM group_members m WHERE m.group_id=g.id AND m.user_id=?1 AND m.status='member') mrole,(SELECT status FROM group_members m WHERE m.group_id=g.id AND m.user_id=?1) mstat";
+const gOut=(g,full)=>({id:g.id,name:g.name,desc:g.description||"",category:g.category||"",location:g.location||"",avatar:mediaUrl(g.avatar_key),cover:mediaUrl(g.cover_key),privacy:g.privacy,joinMode:g.join_mode,postMode:g.post_mode,whoPosts:g.who_posts,status:g.status,members:g.mc,featured:!!g.is_featured,created:g.created_at,me:g.mstat?{role:g.mrole||null,status:g.mstat}:null,...(full?{rules:g.rules||"",owner:g.owner_id,reason:g.suspend_reason||""}:{})});
+async function gAccess(c,u,id){const g=await q(c,`SELECT ${GSEL} FROM groups g WHERE g.id=?2`,u.id,id).first(),pa=u.role==="admin";
+  if(!g||(g.status!=="active"&&!pa&&g.mstat!=="member"))return{err:J({error:"Group not found"},404)};
+  const mem=g.mstat==="member",role=mem?g.mrole:null;return{g,mem,role,pa,staff:pa||GSTAFF.includes(role),manager:pa||role==="owner"||role==="admin",owner:pa||role==="owner",canView:g.privacy==="public"||mem||pa}}
+const gCheckKey=async(c,k,uid)=>!k||!!(await q(c,"SELECT 1 FROM media WHERE key=? AND owner_id=? AND scope='post' AND kind='image'",k,uid).first());
+const gFields=async(c,b,u,a)=>{ // shared validation for create and edit. `a` = null when creating.
+  const set={};
+  if(b.name!==undefined){const n=str(b.name,60);if(n.length<3)return{err:"Enter the group name (3 or more characters)"};if(await q(c,"SELECT 1 FROM groups WHERE LOWER(name)=LOWER(?) AND id<>? AND status='active'",n,a?a.g.id:0).first())return{err:"A group with this name already exists"};set.name=n}
+  if(b.description!==undefined)set.description=str(b.description,500);if(b.rules!==undefined)set.rules=str(b.rules,1500);if(b.location!==undefined)set.location=str(b.location,80);
+  if(b.category!==undefined){const k=str(b.category,30);if(k&&!GCATS.includes(k))return{err:"Choose a category from the list"};set.category=k}
+  for(const[k,col]of[["avatarKey","avatar_key"],["coverKey","cover_key"]])if(b[k]!==undefined){const v=str(b[k],120);if(!await gCheckKey(c,v,u.id))return{err:"Upload the picture again"};set[col]=v||null}
+  return{set}};
+const gSave=async(c,b,u,a)=>{ // the settings only the owner may change
+  const set={},cfg=await grCfg(c);
+  if(b.privacy!==undefined){if(!["public","private"].includes(b.privacy))return{err:"Choose public or private"};if(b.privacy==="private"&&!cfg.allowPrivate&&u.role!=="admin")return{err:"Private groups are not available right now"};set.privacy=b.privacy}
+  if(b.joinMode!==undefined){if(!["open","approval"].includes(b.joinMode))return{err:"Invalid membership setting"};set.join_mode=b.joinMode}
+  if(b.postMode!==undefined){if(!["direct","approval"].includes(b.postMode))return{err:"Invalid post setting"};set.post_mode=b.postMode}
+  if(b.whoPosts!==undefined){if(!["members","staff"].includes(b.whoPosts))return{err:"Invalid posting setting"};set.who_posts=b.whoPosts}
+  return{set}};
+async function grPopular(c,u,cfg){const n=now(),cut=n-cfg.days*864e5,base="FROM groups g WHERE g.status='active' AND g.privacy='public' AND NOT EXISTS(SELECT 1 FROM group_members x WHERE x.group_id=g.id AND x.user_id=?1 AND x.status='blocked')";
+  const fe=(await q(c,`SELECT ${GSEL} ${base} AND g.is_featured=1 AND (g.feat_start IS NULL OR g.feat_start<=?2) AND (g.feat_end IS NULL OR g.feat_end>=?2) ORDER BY g.id DESC LIMIT 8`,u.id,n).all()).results,ex=new Set(fe.map(x=>x.id));
+  const po=(await q(c,`SELECT ${GSEL},(SELECT COUNT(*) FROM group_members x WHERE x.group_id=g.id AND x.status='member' AND x.role='member' AND x.created_at>?2)+2*(SELECT COUNT(DISTINCT p.author_id) FROM posts p WHERE p.group_id=g.id AND p.gstatus='published' AND p.created_at>?2) score ${base} ORDER BY score DESC,mc DESC LIMIT 12`,u.id,cut).all()).results.filter(x=>x.score>=cfg.minUnique&&!ex.has(x.id)).slice(0,8);
+  return{featured:fe.map(g=>gOut(g)),popular:po.map(g=>({...gOut(g),score:g.score}))}}
+route("GET","/groups/categories",async c=>{need(c);return J({categories:GCATS})});
+route("GET","/groups/invitations",async c=>{const u=need(c);
+  return J({invitations:(await q(c,`SELECT ${GSEL},(SELECT name FROM users WHERE id=m.invited_by) inviter FROM groups g JOIN group_members m ON m.group_id=g.id AND m.user_id=?1 AND m.status='invited' WHERE g.status='active' ORDER BY m.created_at DESC LIMIT 30`,u.id).all()).results.map(g=>({...gOut(g),inviter:g.inviter||""}))})});
+route("GET","/groups",async c=>{
+  const u=need(c),p=c.url.searchParams,view=p.get("view")||"discover",pg=Math.min(100,Math.max(0,Math.floor(+p.get("page"))||0)),b=[u.id];
+  const w=["g.status='active'","NOT EXISTS(SELECT 1 FROM group_members x WHERE x.group_id=g.id AND x.user_id=?1 AND x.status='blocked')"];
+  const s=str(p.get("q"),60).toLowerCase().replace(/[%_]/g,"");if(s){b.push("%"+s+"%");w.push(`(LOWER(g.name) LIKE ?${b.length} OR LOWER(COALESCE(g.description,'')) LIKE ?${b.length})`)}
+  const cat=str(p.get("cat"),30);if(cat){b.push(cat);w.push("g.category=?"+b.length)}
+  let order="mc DESC,g.id DESC";const cut=now()-7*864e5;
+  if(view==="mine"){w.push("EXISTS(SELECT 1 FROM group_members x WHERE x.group_id=g.id AND x.user_id=?1 AND x.status IN ('member','requested','invited'))");order="COALESCE((SELECT MAX(p.created_at) FROM posts p WHERE p.group_id=g.id AND p.gstatus='published'),g.created_at) DESC,g.id DESC"}
+  else if(view==="suggested"){const sc="((SELECT COUNT(*) FROM group_members x JOIN follows f ON f.following_id=x.user_id AND f.follower_id=?1 WHERE x.group_id=g.id AND x.status='member')*2+(CASE WHEN COALESCE(g.category,'')<>'' AND g.category IN (SELECT g2.category FROM groups g2 JOIN group_members m2 ON m2.group_id=g2.id AND m2.user_id=?1 AND m2.status='member') THEN 1 ELSE 0 END))";
+    w.push("g.privacy='public'","NOT EXISTS(SELECT 1 FROM group_members x WHERE x.group_id=g.id AND x.user_id=?1)",sc+">0");order=sc+" DESC,mc DESC,g.id DESC"}
+  else if(view==="active"){b.push(cut);const n=b.length;w.push("g.privacy='public'",`EXISTS(SELECT 1 FROM posts p WHERE p.group_id=g.id AND p.gstatus='published' AND p.created_at>?${n})`);order=`(SELECT COUNT(*) FROM posts p WHERE p.group_id=g.id AND p.gstatus='published' AND p.created_at>?${n}) DESC,g.id DESC`}
+  const rs=(await q(c,`SELECT ${GSEL} FROM groups g WHERE ${w.join(" AND ")} ORDER BY ${order} LIMIT 31 OFFSET ${pg*30}`,...b).all()).results;
+  return J({groups:rs.slice(0,30).map(g=>gOut(g)),more:rs.length>30,categories:GCATS})});
+route("POST","/groups",async c=>{const u=need(c),b=await body(c.req),cfg=await grCfg(c);
+  if(!cfg.allowCreate&&u.role!=="admin")return J({error:"Creating groups is not open right now"},403);
+  if(u.role!=="admin"&&(await q(c,"SELECT COUNT(*) n FROM groups WHERE owner_id=? AND status='active'",u.id).first()).n>=cfg.maxPerUser)return J({error:`You can own up to ${cfg.maxPerUser} groups`},400);
+  await mkRate(c,"SELECT COUNT(*) n FROM groups WHERE owner_id=? AND created_at>?",5,u.id,now()-36e5);
+  const f=await gFields(c,{...b,name:b.name||""},u,null);if(f.err)return J({error:f.err},400);const o=await gSave(c,b,u,null);if(o.err)return J({error:o.err},400);const s={...f.set,...o.set};
+  const priv=s.privacy==="private",id=(await q(c,"INSERT INTO groups(name,description,rules,category,location,avatar_key,cover_key,privacy,join_mode,post_mode,who_posts,owner_id,created_at) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)",s.name,s.description||"",s.rules||"",s.category||"",s.location||"",s.avatar_key||null,s.cover_key||null,s.privacy||"public",priv?"approval":(s.join_mode||"open"),s.post_mode||"direct",s.who_posts||"members",u.id,now()).run()).meta.last_row_id;
+  await q(c,"INSERT INTO group_members(group_id,user_id,role,status,created_at) VALUES(?,?,'owner','member',?)",id,u.id,now()).run();await dsLog(c,"group.create",s.name);return J({id},201)});
+route("GET","/groups/(\\d+)",async c=>{const u=need(c),a=await gAccess(c,u,+c.p[0]);if(a.err)return a.err;const g=a.g,out=gOut(g,a.canView);
+  if(!a.canView){delete out.rules}
+  let staff=[],counts=null;
+  if(a.canView){const ids=(await q(c,"SELECT user_id,role FROM group_members WHERE group_id=? AND status='member' AND role IN ('owner','admin','moderator') ORDER BY CASE role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 ELSE 2 END LIMIT 12",g.id).all()).results,us=await usersByIds(c,ids.map(x=>x.user_id));staff=ids.map(x=>({user:us[x.user_id],role:x.role})).filter(x=>x.user)}
+  if(a.staff)counts={requests:(await q(c,"SELECT COUNT(*) n FROM group_members WHERE group_id=? AND status='requested'",g.id).first()).n,pending:(await q(c,"SELECT COUNT(*) n FROM posts WHERE group_id=? AND gstatus='pending'",g.id).first()).n,reports:(await q(c,"SELECT COUNT(*) n FROM reports r JOIN posts p ON p.id=r.post_id WHERE p.group_id=? AND r.resolved=0",g.id).first()).n};
+  return J({group:out,staff,counts,perms:{view:a.canView,post:a.canView&&a.mem&&g.status==="active"&&(g.who_posts==="members"||a.staff),staff:a.staff,manager:a.manager,owner:a.owner,announce:a.manager}})});
+route("PATCH","/groups/(\\d+)",async c=>{const u=need(c),a=await gAccess(c,u,+c.p[0]);if(a.err)return a.err;if(!a.manager)return J({error:"Only the owner and admins can edit the group"},403);const b=await body(c.req);
+  const f=await gFields(c,b,u,a);if(f.err)return J({error:f.err},400);let set=f.set;if(a.owner){const o=await gSave(c,b,u,a);if(o.err)return J({error:o.err},400);set={...set,...o.set}}
+  if(set.privacy==="private")set.join_mode="approval";const k=Object.keys(set);if(k.length)await q(c,`UPDATE groups SET ${k.map(x=>x+"=?").join(",")} WHERE id=?`,...k.map(x=>set[x]),a.g.id).run();return J({ok:true})});
+async function gDrop(c,id){for(const p of(await q(c,"SELECT id FROM posts WHERE group_id=?",id).all()).results)await dropPost(c,p.id);await q(c,"DELETE FROM groups WHERE id=?",id).run()}
+route("DELETE","/groups/(\\d+)",async c=>{const u=need(c),a=await gAccess(c,u,+c.p[0]);if(a.err)return a.err;if(!a.owner)return J({error:"Only the owner can delete the group"},403);await gDrop(c,a.g.id);await dsLog(c,"group.delete",a.g.name);return J({ok:true})});
+route("POST","/groups/(\\d+)/join",async c=>{const u=need(c),a=await gAccess(c,u,+c.p[0]);if(a.err)return a.err;const g=a.g,st=g.mstat;
+  if(g.status!=="active")return J({error:"This group is not available"},403);if(st==="blocked")return J({error:"You cannot join this group"},403);if(st==="member")return J({status:"member"});
+  if(st==="invited"||(g.privacy==="public"&&g.join_mode==="open")){await q(c,"INSERT INTO group_members(group_id,user_id,role,status,created_at) VALUES(?,?,'member','member',?) ON CONFLICT(group_id,user_id) DO UPDATE SET status='member'",g.id,u.id,now()).run();await gNotify(c,g.id,["owner","admin"],`${u.name} joined ${g.name}.`,u.id);return J({status:"member"})}
+  if(st==="requested")return J({status:"requested"});
+  await q(c,"INSERT INTO group_members(group_id,user_id,role,status,created_at) VALUES(?,?,'member','requested',?)",g.id,u.id,now()).run();await gNotify(c,g.id,["owner","admin"],`${u.name} asked to join ${g.name}.`,u.id);return J({status:"requested"})});
+route("POST","/groups/(\\d+)/leave",async c=>{const u=need(c),a=await gAccess(c,u,+c.p[0]);if(a.err)return a.err;if(a.role==="owner")return J({error:"The owner cannot leave the group. Delete the group instead"},400);
+  await q(c,"DELETE FROM group_members WHERE group_id=? AND user_id=? AND status IN ('member','requested','invited')",a.g.id,u.id).run();return J({ok:true})});
+route("POST","/groups/(\\d+)/invite",async c=>{const u=need(c),a=await gAccess(c,u,+c.p[0]);if(a.err)return a.err;const b=await body(c.req),uid=str(b.userId,60);
+  if(!(a.mem&&(a.g.privacy==="public"||GSTAFF.includes(a.role)))&&!a.pa)return J({error:a.g.privacy==="private"?"Only group staff can invite to a private group":"Join the group to invite people"},403);
+  if(a.g.status!=="active")return J({error:"This group is not available"},403);
+  const t=await q(c,"SELECT id,name,status FROM users WHERE id=?",uid).first();if(!t||t.status!=="active"||await blocked(c,u.id,uid))return J({error:"Person not found"},404);
+  const m=await gMember(c,a.g.id,uid);if(m&&m.status==="member")return J({error:"Already a member"},409);if(m&&m.status==="blocked")return J({error:"This person is blocked from the group"},403);
+  if(m&&m.status==="requested"){await q(c,"UPDATE group_members SET status='member' WHERE group_id=? AND user_id=?",a.g.id,uid).run();await note(c,uid,`Your request to join ${a.g.name} was approved.`,"group:"+a.g.id);return J({status:"member"})}
+  await mkRate(c,"SELECT COUNT(*) n FROM group_members WHERE invited_by=? AND created_at>?",30,u.id,now()-36e5);
+  await q(c,"INSERT OR REPLACE INTO group_members(group_id,user_id,role,status,invited_by,created_at) VALUES(?,?,'member','invited',?,?)",a.g.id,uid,u.id,now()).run();await note(c,uid,`${u.name} invited you to join ${a.g.name}.`,"group:"+a.g.id);return J({status:"invited"},201)});
+route("GET","/groups/(\\d+)/members",async c=>{const u=need(c),a=await gAccess(c,u,+c.p[0]);if(a.err)return a.err;if(!a.canView)return J({error:"This is a private group"},403);
+  const p=c.url.searchParams,st=["member","requested","invited","blocked"].includes(p.get("status"))?p.get("status"):"member";if(st!=="member"&&!a.manager)return J({error:"Not allowed"},403);
+  const s="%"+str(p.get("q"),60).toLowerCase().replace(/[%_]/g,"")+"%";
+  const rs=(await q(c,"SELECT m.user_id,m.role,m.created_at t FROM group_members m JOIN users u ON u.id=m.user_id WHERE m.group_id=?1 AND m.status=?2 AND (LOWER(u.name) LIKE ?3 OR u.username LIKE ?3) ORDER BY CASE m.role WHEN 'owner' THEN 0 WHEN 'admin' THEN 1 WHEN 'moderator' THEN 2 ELSE 3 END,m.created_at LIMIT 100",a.g.id,st,s).all()).results,us=await usersByIds(c,rs.map(x=>x.user_id));
+  return J({members:rs.map(x=>({user:us[x.user_id],role:x.role,t:x.t})).filter(x=>x.user)})});
+route("POST","/groups/(\\d+)/manage",async c=>{const u=need(c),a=await gAccess(c,u,+c.p[0]);if(a.err)return a.err;const b=await body(c.req),uid=str(b.userId,60),act=str(b.action,12),t=await gMember(c,a.g.id,uid);
+  if(!t)return J({error:"Person not found in this group"},404);if(!a.manager)return J({error:"Only the owner and admins can do this"},403);if(uid===u.id&&act!=="setrole")return J({error:"You cannot do this to yourself"},400);
+  if(act==="approve"||act==="reject"){if(!["requested","invited"].includes(t.status))return J({error:"There is no request to answer"},400);
+    if(act==="approve"){await q(c,"UPDATE group_members SET status='member' WHERE group_id=? AND user_id=?",a.g.id,uid).run();await note(c,uid,`Your request to join ${a.g.name} was approved.`,"group:"+a.g.id)}else await q(c,"DELETE FROM group_members WHERE group_id=? AND user_id=?",a.g.id,uid).run();return J({ok:true})}
+  if(["remove","block","unblock"].includes(act)){if(t.role==="owner")return J({error:"The owner cannot be removed"},400);if(t.role==="admin"&&!a.owner)return J({error:"Only the owner can change an admin"},403);
+    if(act==="remove")await q(c,"DELETE FROM group_members WHERE group_id=? AND user_id=?",a.g.id,uid).run();else if(act==="block")await q(c,"UPDATE group_members SET status='blocked',role='member' WHERE group_id=? AND user_id=?",a.g.id,uid).run();else{if(t.status!=="blocked")return J({error:"This person is not blocked"},400);await q(c,"DELETE FROM group_members WHERE group_id=? AND user_id=?",a.g.id,uid).run()}return J({ok:true})}
+  if(act==="setrole"){if(!a.owner)return J({error:"Only the owner can change roles"},403);const r=str(b.role,12);if(!["admin","moderator","member"].includes(r))return J({error:"Invalid role"},400);if(t.status!=="member"||t.role==="owner")return J({error:"Cannot change this role"},400);
+    await q(c,"UPDATE group_members SET role=? WHERE group_id=? AND user_id=?",r,a.g.id,uid).run();if(r!=="member")await note(c,uid,`You are now ${r==="admin"?"an admin":"a moderator"} of ${a.g.name}.`,"group:"+a.g.id);return J({ok:true})}
+  return J({error:"Invalid action"},400)});
+route("GET","/groups/(\\d+)/feed",async c=>{const u=need(c),a=await gAccess(c,u,+c.p[0]);if(a.err)return a.err;if(!a.canView)return J({error:"This is a private group. Join to see its posts."},403);
+  const p=c.url.searchParams,before=Math.floor(+p.get("before"))||0;
+  if(p.get("pending")==="1"){if(!a.staff)return J({error:"Not allowed"},403);return J(await shapePosts(c,(await q(c,`${PSEL} WHERE p.group_id=?3 AND p.gstatus='pending' AND ${VISB} ORDER BY p.id DESC LIMIT 50`,0,u.id,a.g.id).all()).results))}
+  const rows=(await q(c,`${PSEL} WHERE p.group_id=?3 AND p.gstatus='published' AND ${VISB}${before?" AND p.id<?4":""} ORDER BY p.pinned DESC,p.id DESC LIMIT 21`,...[0,u.id,a.g.id].concat(before?[before]:[])).all()).results;
+  const d=await shapePosts(c,rows.slice(0,20)),mine=!before&&a.mem?await shapePosts(c,(await q(c,`${PSEL} WHERE p.group_id=?3 AND p.gstatus='pending' AND p.author_id=?2 ORDER BY p.id DESC LIMIT 10`,0,u.id,a.g.id).all()).results):{posts:[],users:{}};
+  return J({...d,users:{...d.users,...mine.users},mine:mine.posts,more:rows.length>20})});
+route("POST","/groups/(\\d+)/post-action",async c=>{const u=need(c),a=await gAccess(c,u,+c.p[0]);if(a.err)return a.err;const b=await body(c.req),pid=Math.floor(+b.postId)||0,act=str(b.action,10),p=await q(c,"SELECT id,author_id,body,gstatus,pinned FROM posts WHERE id=? AND group_id=?",pid,a.g.id).first();
+  if(!p)return J({error:"Post not found"},404);
+  if(act==="edit"){if(p.author_id!==u.id)return J({error:"You can edit only your own posts"},403);const t=str(b.body,2000);if(!t)return J({error:"The post cannot be empty"},400);await q(c,"UPDATE posts SET body=? WHERE id=?",t,pid).run();return J({ok:true})}
+  if(!a.staff)return J({error:"Not allowed"},403);
+  if(act==="approve"){if(p.gstatus!=="pending")return J({error:"This post is not waiting"},400);await q(c,"UPDATE posts SET gstatus='published' WHERE id=?",pid).run();await note(c,p.author_id,`Your post in ${a.g.name} was approved.`,"group:"+a.g.id);return J({ok:true})}
+  if(act==="reject"){if(p.gstatus!=="pending")return J({error:"This post is not waiting"},400);await dropPost(c,pid);await note(c,p.author_id,`Your post in ${a.g.name} was not approved.`,"group:"+a.g.id);return J({ok:true})}
+  if(act==="remove"){if(!a.manager&&p.author_id===a.g.owner_id)return J({error:"Only the owner and admins can remove the owner's posts"},403);await dropPost(c,pid);if(p.author_id!==u.id)await note(c,p.author_id,`Your post in ${a.g.name} was removed by the group staff.`,"group:"+a.g.id);return J({ok:true})}
+  if(act==="pin"||act==="unpin"){if(!a.manager)return J({error:"Only the owner and admins can pin posts"},403);await q(c,"UPDATE posts SET pinned=? WHERE id=?",act==="pin"?1:0,pid).run();return J({ok:true})}
+  return J({error:"Invalid action"},400)});
+route("GET","/groups/(\\d+)/reports",async c=>{const u=need(c),a=await gAccess(c,u,+c.p[0]);if(a.err)return a.err;if(!a.staff)return J({error:"Not allowed"},403);
+  return J({reports:(await q(c,"SELECT r.id,r.post_id,r.reason,r.created_at t,substr(p.body,1,140) body,u.name FROM reports r JOIN posts p ON p.id=r.post_id JOIN users u ON u.id=p.author_id WHERE p.group_id=? AND r.resolved=0 ORDER BY r.id DESC LIMIT 50",a.g.id).all()).results})});
+route("POST","/groups/(\\d+)/reports/(\\d+)",async c=>{const u=need(c),a=await gAccess(c,u,+c.p[0]);if(a.err)return a.err;if(!a.staff)return J({error:"Not allowed"},403);const b=await body(c.req),rp=await q(c,"SELECT r.id,r.post_id FROM reports r JOIN posts p ON p.id=r.post_id WHERE r.id=? AND p.group_id=?",+c.p[1],a.g.id).first();if(!rp)return J({error:"Not found"},404);
+  if(b.action==="remove")await dropPost(c,rp.post_id);else await q(c,"UPDATE reports SET resolved=1 WHERE id=?",rp.id).run();return J({ok:true})});
+route("POST","/groups/(\\d+)/report",async c=>{const u=need(c),a=await gAccess(c,u,+c.p[0]);if(a.err)return a.err;const b=await body(c.req),why=str(b.reason,300);if(why.length<3)return J({error:"Tell us what is wrong with this group"},400);if(a.role==="owner")return J({error:"You cannot report your own group"},400);
+  await mkRate(c,"SELECT COUNT(*) n FROM group_reports WHERE reporter_id=? AND created_at>?",5,u.id,now()-36e5);
+  if(!await q(c,"SELECT 1 FROM group_reports WHERE group_id=? AND reporter_id=? AND resolved=0",a.g.id,u.id).first()){await q(c,"INSERT INTO group_reports(group_id,reporter_id,reason,created_at) VALUES(?,?,?,?)",a.g.id,u.id,why,now()).run();
+    await q(c,"INSERT INTO notifications(user_id,kind,message,ref,created_at) SELECT id,'group',?,?,? FROM users WHERE role='admin' AND status='active'",`Group report: ${a.g.name.slice(0,40)}`,"group:"+a.g.id,now()).run();await emit(c.env,{t:"note"})}return J({ok:true})});
+
+// ---- Groups management (Admin only) ----
+route("GET","/admin/groups",async c=>{adm(c);const p=c.url.searchParams,st=p.get("status")==="suspended"?"suspended":p.get("status")==="active"?"active":"",s="%"+str(p.get("q"),60).toLowerCase().replace(/[%_]/g,"")+"%";
+  const rs=(await q(c,`SELECT g.id,g.name,g.privacy,g.status,g.suspend_reason,g.is_featured,g.feat_start,g.feat_end,g.created_at,u.name owner,u.username ouser,(SELECT COUNT(*) FROM group_members m WHERE m.group_id=g.id AND m.status='member') mc,(SELECT COUNT(*) FROM posts x WHERE x.group_id=g.id) pc,(SELECT COUNT(*) FROM group_reports r WHERE r.group_id=g.id AND r.resolved=0)+(SELECT COUNT(*) FROM reports r JOIN posts x ON x.id=r.post_id WHERE x.group_id=g.id AND r.resolved=0) rc FROM groups g JOIN users u ON u.id=g.owner_id WHERE LOWER(g.name) LIKE ?1${st?" AND g.status=?2":""} ORDER BY rc DESC,g.id DESC LIMIT 100`,...(st?[s,st]:[s])).all()).results;
+  const reps=(await q(c,"SELECT r.id,r.group_id,r.reason,r.created_at t,g.name gname,ru.name rname FROM group_reports r JOIN groups g ON g.id=r.group_id LEFT JOIN users ru ON ru.id=r.reporter_id WHERE r.resolved=0 ORDER BY r.id DESC LIMIT 100").all()).results;
+  return J({cfg:await grCfg(c),groups:rs.map(g=>({id:g.id,name:g.name,privacy:g.privacy,status:g.status,reason:g.suspend_reason||"",featured:!!g.is_featured,featStart:g.feat_start,featEnd:g.feat_end,created:g.created_at,owner:g.owner,ownerUser:g.ouser,members:g.mc,posts:g.pc,reports:g.rc})),reports:reps})});
+route("POST","/admin/groups/(\\d+)/action",async c=>{adm(c);const b=await body(c.req),id=+c.p[0],g=await q(c,"SELECT id,name,owner_id,status FROM groups WHERE id=?",id).first();if(!g)return J({error:"Not found"},404);const act=str(b.action,12);
+  if(act==="suspend"){const why=str(b.reason,200);if(why.length<3)return J({error:"Write the reason (the owner will see it)"},400);await q(c,"UPDATE groups SET status='suspended',suspend_reason=?,is_featured=0 WHERE id=?",why,id).run();await note(c,g.owner_id,`Your group ${g.name} was suspended: ${why}`,"group:"+id)}
+  else if(act==="restore"){await q(c,"UPDATE groups SET status='active',suspend_reason=NULL WHERE id=?",id).run();await note(c,g.owner_id,`Your group ${g.name} is active again.`,"group:"+id)}
+  else if(act==="delete"){await gDrop(c,id);await note(c,g.owner_id,`Your group ${g.name} was removed by the administrator.`,"")}
+  else if(act==="feature"||act==="unfeature"){const ss=mkTime(b.startsAt),ee=mkTime(b.endsAt);if(Number.isNaN(ss)||Number.isNaN(ee)||(ss&&ee&&ee<ss))return J({error:"Check the start and end dates"},400);if(act==="feature"&&g.status!=="active")return J({error:"Only active groups can be featured"},400);
+    await q(c,"UPDATE groups SET is_featured=?,feat_start=?,feat_end=? WHERE id=?",act==="feature"?1:0,act==="feature"?ss:null,act==="feature"?ee:null,id).run()}
+  else return J({error:"Invalid action"},400);await dsLog(c,"group."+act,g.name);return J({ok:true})});
+route("POST","/admin/groups/reports/(\\d+)/resolve",async c=>{adm(c);const b=await body(c.req),r=await q(c,"SELECT group_id FROM group_reports WHERE id=?",+c.p[0]).first();if(!r)return J({error:"Not found"},404);
+  if(b.action==="suspend"){const why=str(b.reason,200)||"Reported and reviewed by the administrator";const g=await q(c,"SELECT name,owner_id FROM groups WHERE id=?",r.group_id).first();await q(c,"UPDATE groups SET status='suspended',suspend_reason=?,is_featured=0 WHERE id=?",why,r.group_id).run();await q(c,"UPDATE group_reports SET resolved=1 WHERE group_id=?",r.group_id).run();if(g)await note(c,g.owner_id,`Your group ${g.name} was suspended: ${why}`,"group:"+r.group_id)}
+  else await q(c,"UPDATE group_reports SET resolved=1 WHERE id=?",+c.p[0]).run();await dsLog(c,"group.report."+(b.action||"dismiss"),"#"+r.group_id);return J({ok:true})});
+route("POST","/admin/groups/config",async c=>{adm(c);const b=await body(c.req),cur=await grCfg(c),n=Math.floor(+b.maxPerUser),cfg={allowCreate:b.allowCreate===undefined?cur.allowCreate:b.allowCreate?1:0,allowPrivate:b.allowPrivate===undefined?cur.allowPrivate:b.allowPrivate?1:0,maxPerUser:Number.isFinite(n)&&n>=1&&n<=50?n:cur.maxPerUser};
+  await q(c,"INSERT INTO app_settings(key,value) VALUES('groups_cfg',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",JSON.stringify(cfg)).run();await dsLog(c,"group.config",JSON.stringify(cfg));return J(cfg)});
+
 route("GET","/ws",async c=>{const u=need(c);if(c.req.headers.get("Upgrade")!=="websocket")return J({error:"Expected WebSocket"},426);
   return hub(c.env).fetch(new Request("https://hub/ws?u="+encodeURIComponent(u.id),c.req))});
 
@@ -681,7 +1136,7 @@ async function ensureSchema(env){ // adds anything an older database is missing,
   await env.DB.prepare("CREATE INDEX IF NOT EXISTS idx_stories_time ON stories(created_at)").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS comment_likes(comment_id INTEGER NOT NULL REFERENCES comments(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, PRIMARY KEY(comment_id,user_id))").run();
   await env.DB.prepare("CREATE TABLE IF NOT EXISTS post_views(post_id INTEGER NOT NULL REFERENCES posts(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, kind TEXT NOT NULL CHECK(kind IN ('post','reel')), created_at INTEGER NOT NULL, PRIMARY KEY(post_id,user_id,kind))").run();
-  await env.DB.prepare("CREATE TABLE IF NOT EXISTS story_views(story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, PRIMARY KEY(story_id,user_id))").run();await mkSchema(env)}
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS story_views(story_id INTEGER NOT NULL REFERENCES stories(id) ON DELETE CASCADE, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE, created_at INTEGER NOT NULL, PRIMARY KEY(story_id,user_id))").run();await mkSchema(env);await dsSchema(env);await sxSchema(env);await grSchema(env)}
 const ensureReady=env=>{if(!schemaReady)schemaReady=ensureSchema(env).catch(e=>{schemaReady=null;throw e});return schemaReady};
 const msg=e=>String(e&&e.message||e).slice(0,140);
 async function health(env){const out={database:false,pictures_bucket:!!bucket(env),realtime:!!env.HUB,admin_email_set:!!(env.ADMIN_EMAIL||"").trim(),chairman_email_set:!!(env.CHAIRMAN_EMAIL||"").trim()};
