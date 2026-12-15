@@ -4,6 +4,11 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#ffffff">
+<meta name="description" content="Safana Connect is the community and civic platform of Safana Local Government Area, Katsina State.">
+<meta name="application-name" content="Safana Connect"><meta name="mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-capable" content="yes"><meta name="apple-mobile-web-app-title" content="Safana"><meta name="apple-mobile-web-app-status-bar-style" content="default">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="icon" href="/favicon.ico" sizes="any"><link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32.png"><link rel="icon" type="image/png" sizes="16x16" href="/icons/favicon-16.png">
+<link rel="apple-touch-icon" href="/icons/icon-180.png">
 <title>Safana Connect</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:wght@600;700&family=Hanken+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
@@ -514,7 +519,7 @@ async function hydrate(){if(!S.user)return;S._hy=Date.now();
   S.projects=pj.projects;S.slides=bn.slides;S.delay=(bn.slides[0]&&bn.slides[0].sec)||5;S.notes=nt.notes;S.reqs=rq.requests.map(r=>({...r,by:MID(r.by)}));S.forms=fm.forms;
   const m=/^#post-(\d+)/.exec(location.hash);if(m&&!S._dl){S._dl=1;try{const d=await api("GET","/posts/"+m[1]);addUsers(d.users);S.single=cvPost(d.post)}catch(e){}}
  }catch(e){toast(e.message)}
- await loadStories();badge();render();if(window.MK)MK.hash()}
+ await loadStories();badge();render();if(window.MK)MK.hash();if(window.PWA)PWA.start()}
 async function loadStories(){if(!S.user)return;try{const d=await api("GET","/stories");addUsers(d.users);S.stories=d.stories}catch(e){}}
 async function refreshNotes(){if(!S.user)return;try{S.notes=(await api("GET","/notifications")).notes;nav()}catch(e){}}
 async function refreshPost(id){try{const d=await api("GET","/posts/"+id);addUsers(d.users);const np=cvPost(d.post);for(const a of[S.posts,S.official,S.savedPosts||[],S.reels||[],S.profPosts||[],S.myPosts||[],S.admPosts||[]]){const i=a.findIndex(x=>x.id===id);if(i>=0)a[i]=np}if(S.single&&S.single.id===id)S.single=np;if(window.DS)DS.replace(np);if(window.GR)GR.replace(np)}catch(e){}rePost(id);if(S.csp===id&&$(".csheet"))commentsSheet(id)}
@@ -824,7 +829,7 @@ function panel(){const adm=S.panel==="admin",pend=S.reqs.filter(r=>r.st===(adm?"
  :`<div class="card"><h3>Users</h3><b>Total users: ${fmt(Object.keys(S.users).length)}</b><input id="aq" type="search" placeholder="Search users by name, username or email" aria-label="Search users" value="${esc(S.aq)}" style="margin:8px 0">${Object.values(S.users).filter(u=>!S.aq||(u.name+" "+u.user+" "+(u.email||"")).toLowerCase().includes(S.aq.toLowerCase())).map(u=>`<button class="mi" data-au="${u.id}" style="padding:10px 4px">${av(u)}<span><b>${esc(u.name)}</b><div class="mut">@${esc(u.user)} · ${ual.filter(p=>p.a===u.id).length} posts · ${fmt(u.followers)} followers</div></span><span class="sp"></span>›</button>`).join("")||'<div class="empty">No users match.</div>'}</div>`;
  const lg=`<div class="card"><h3>Activity log</h3>${S.logs.slice(0,15).map(l=>`<div class="mut">${new Date(l.t).toLocaleTimeString()} · ${l.by} · ${esc(l.a)}</div>`).join("")||'<div class="empty">No activity yet.</div>'}</div>`;
  const sec=(S.panel==="manager"?[["projects","🏗️","Projects","Add and update projects",proj],["banner","🖼️","Homepage banner","Slides shown on the Home page",ban]]
-  :adm?[["requests","📄","Requests","First review of resident requests",reqs,pend.length],["posts","📝","Posts","Review, edit or remove posts",mod],["hashtags","#️⃣","Hashtag Library","Add, feature and order hashtags",()=>window.DS?DS.adminTags():""],["discover","🧭","Discover","Featured content and trending rules",()=>window.DS?DS.adminDiscover():""],["groups","👥","Groups","Review, suspend and feature groups",()=>window.GR?GR.adminGroups():""],["sounds","🎵","Sound Library","Add licensed sounds, choose trending",()=>window.SX?SX.adminSounds():""],["effects","✨","Effects Library","Add and manage picture effects",()=>window.SX?SX.adminEffects():""],["users","👥","Users","Find residents, suspend, edit",usr],
+  :adm?[["requests","📄","Requests","First review of resident requests",reqs,pend.length],["posts","📝","Posts","Review, edit or remove posts",mod],["hashtags","#️⃣","Hashtag Library","Add, feature and order hashtags",()=>window.DS?DS.adminTags():""],["discover","🧭","Discover","Featured content and trending rules",()=>window.DS?DS.adminDiscover():""],["groups","👥","Groups","Review, suspend and feature groups",()=>window.GR?GR.adminGroups():""],["app","📱","Android app","Connect the app to the website",()=>window.PWA?PWA.adminApp():""],["sounds","🎵","Sound Library","Add licensed sounds, choose trending",()=>window.SX?SX.adminSounds():""],["effects","✨","Effects Library","Add and manage picture effects",()=>window.SX?SX.adminEffects():""],["users","👥","Users","Find residents, suspend, edit",usr],
     ["reports","🚩","Reports","Reports from residents",S.user?repSrv():"",S.user&&S.admStats?S.admStats.reports:0],["support","💬","Support inbox","Private chat with residents",S.user?suppSrv():supp],["notify","🔔","Send notification","Message everyone",bc],
     ["banner","🖼️","Homepage banner","Slides shown on the Home page",ban],["projects","🏗️","Projects","Add and update projects",proj],["meeting","🎥","Live meeting","Start or end a meeting",meet],
     ["superadmin","⭐","Super Admin","Choose who manages Projects and the banner",()=>window.HM?HM.saCard():""],["ticks","✔","Blue tick","Choose who gets the blue tick",()=>window.HM?HM.tickCard():""],
@@ -984,6 +989,7 @@ render();
 const ITEMS=window.SC_MENU=window.SC_MENU||[];
 /* Add a feature to the Main Menu later with: registerMenuItem({id,icon,title,desc,open:()=>{...}}) */
 window.registerMenuItem=it=>{if(it&&it.id&&!ITEMS.some(x=>x.id===it.id))ITEMS.push(it)};
+window.unregisterMenuItem=id=>{const i=ITEMS.findIndex(x=>x.id===id);if(i>=0)ITEMS.splice(i,1)};
 registerMenuItem({id:"market",icon:"🛍️",title:"Safana Marketplace",desc:"Buy and sell products and services.",short:"Buy & Sell",tint:"#7c3aed",open:()=>open("home")});
 registerMenuItem({id:"chat",icon:"💬",title:"Chat Hub",desc:"Public room and private messages.",short:"Messages",tint:"#0ea5e9",open:()=>{S.mkv=null;const b=document.getElementById("lg");if(b)b.click();else render()}});
 /* Planned features appear as "Soon" until their module registers itself with the same id */
@@ -1764,6 +1770,41 @@ async function adminClick(a,t,id){const A_=A(),call=async(m,p,b,msg)=>{try{const
 document.addEventListener("input",e=>{if(e.target.id==="sa_q"){clearTimeout(tq);tq=setTimeout(async()=>{const a=A();a.s=null;try{const r=await api("GET","/admin/sounds?q="+encodeURIComponent(e.target.value.trim()));a.s=r.sounds;a.sc=r.categories}catch(x){a.s=[]}render();const n=document.getElementById("sa_q");if(n){n.focus();n.setSelectionRange(99,99)}},350)}});
 window.SX={page,go,openSound,trendH,composerInit,afterPrev,adminSounds,adminEffects};
 if(window.registerMenuItem){registerMenuItem({id:"sounds",icon:"🎵",title:"Sound Library",desc:"Browse, preview and use approved sounds.",short:"Browse sounds",tint:"#e11d48",open:()=>go("sounds")});registerMenuItem({id:"effects",icon:"✨",title:"Effects Library",desc:"Browse and use picture and video effects.",short:"Browse effects",tint:"#a855f7",open:()=>go("effects")})}
+})();
+
+</script>
+<script id="pwa">
+"use strict";
+/* ===== Installable app: service worker, install button, shortcuts, sharing into the app, Android link (Admin) ===== */
+(()=>{
+/* 1. read what the phone asked for (a shortcut, or something shared to the app) before anything else changes the address */
+try{const Q=new URLSearchParams(location.search),p={open:Q.get("open"),title:Q.get("title"),text:Q.get("text"),url:Q.get("url")};
+  if(p.open||p.title||p.text||p.url){sessionStorage.setItem("sfn_pwa",JSON.stringify(p));history.replaceState(null,"",location.pathname+location.hash)}}catch(e){}
+/* 2. service worker (needs https; the page still works without it) */
+if("serviceWorker" in navigator){addEventListener("load",()=>{navigator.serviceWorker.register("/sw.js").then(reg=>{
+  reg.addEventListener("updatefound",()=>{const w=reg.installing;if(w)w.addEventListener("statechange",()=>{if(w.state==="installed"&&navigator.serviceWorker.controller&&window.toast)toast("A new version is ready. Close the app and open it again to update.")})})}).catch(()=>{})})}
+/* 3. "Install the app" in the Main Menu, only when the phone offers it */
+let ip=null;const standalone=()=>matchMedia("(display-mode: standalone)").matches||navigator.standalone===true;
+addEventListener("beforeinstallprompt",e=>{e.preventDefault();if(standalone())return;ip=e;if(window.registerMenuItem)registerMenuItem({id:"install",icon:"📲",title:"Install the app",desc:"Add Safana Connect to your home screen.",short:"Add to home screen",tint:"#1a4bd0",open:async()=>{if(!ip)return;ip.prompt();try{await ip.userChoice}catch(x){}ip=null;if(window.unregisterMenuItem)unregisterMenuItem("install");render()}})});
+addEventListener("appinstalled",()=>{ip=null;if(window.unregisterMenuItem)unregisterMenuItem("install");if(window.toast)toast("Safana Connect is installed")});
+/* 4. act on a shortcut or a share, once the person is signed in */
+const go=k=>{const b=document.querySelector('#navBot [data-go="'+k+'"]');if(b)b.click()};
+const OPEN={discover:()=>window.DS&&DS.open(),market:()=>window.MK&&MK.open("home"),groups:()=>window.GR&&GR.open(),sounds:()=>window.SX&&SX.go("sounds"),effects:()=>window.SX&&SX.go("effects"),request:()=>go("request"),chairman:()=>go("chairman"),projects:()=>go("projects"),profile:()=>go("profile")};
+function start(){if(!S.user)return;let p=null;try{p=JSON.parse(sessionStorage.getItem("sfn_pwa")||"null");sessionStorage.removeItem("sfn_pwa")}catch(e){}if(!p)return;
+  if(p.open&&OPEN[p.open])OPEN[p.open]();
+  const text=[p.title,p.text,p.url].filter(Boolean).filter((x,i,a)=>!a.slice(0,i).some(y=>y.includes(x))).join("\n").slice(0,2000);
+  if(text&&typeof openComposer==="function"){openComposer("post");const ta=$("#pt");if(ta){ta.value=text;ta.focus()}}}
+/* 5. Admin: connect the Android app (Digital Asset Links), so the app opens full screen without the browser bar */
+const A=()=>S.pwaa||(S.pwaa={d:undefined});
+async function load(){const a=A();a.d=null;try{a.d=await api("GET","/admin/app")}catch(e){a.d={links:null,packages:[]};toast(e.message)}if(S.panel)render()}
+function adminApp(){if(S.role!=="admin")return"";const a=A();if(a.d===undefined)load();const d=a.d;if(!d)return'<div class="card empty" role="status">Loading…</div>';
+  return`<div class="card"><h3>Make the Android app</h3><ol class="grules"><li>Open <b>pwabuilder.com</b> and enter <b>${esc(location.host)}</b>. Wait for the report.</li><li>Press <b>Package for stores</b> and choose <b>Android</b>. Download the package.</li><li>PWABuilder gives you a file called <b>assetlinks.json</b> (or its text). Paste that text below and press Save.</li><li>Check that <b>https://${esc(location.host)}/.well-known/assetlinks.json</b> opens in the browser.</li></ol><p class="mut sm2">Without step 3 the app still works, but it shows the browser address bar at the top.</p></div>
+  <div class="card mkform"><h3>Digital Asset Links</h3>${d.packages.length?`<p>✅ Connected to: ${d.packages.map(p=>`<b>${esc(p)}</b>`).join(", ")}</p>`:'<p class="mut">Not connected yet.</p>'}<label for="pw_al">Paste the assetlinks.json text</label><textarea id="pw_al" rows="8" placeholder='[{"relation":["delegate_permission/common.handle_all_urls"],"target":{"namespace":"android_app","package_name":"…","sha256_cert_fingerprints":["…"]}}]'>${esc(d.links||"")}</textarea><div class="row"><button class="btn" data-pw="save">Save</button>${d.packages.length?'<button class="btn alt" data-pw="clear">Remove</button>':""}</div></div>
+  <div class="card"><h3>What the app can do</h3><p class="mut">Installs from the browser menu or from <b>Menu → Install the app</b> · opens full screen · opens when there is no internet (shows an offline page) · shortcuts to Discover, Marketplace, Groups and Requests · accepts links and text shared from other apps.</p></div>`}
+document.addEventListener("click",async e=>{const t=e.target.closest("[data-pw]");if(!t)return;
+  try{if(t.dataset.pw==="save"){const el=document.getElementById("pw_al");await api("POST","/admin/app/assetlinks",{json:el?el.value:""});toast("Saved");load()}
+  else if(t.dataset.pw==="clear"){if(!await askConfirm("Remove the Android link?","Remove",true))return;await api("DELETE","/admin/app/assetlinks");toast("Removed");load()}}catch(err){toast(err.message)}});
+window.PWA={start,adminApp,standalone};
 })();
 
 </script>
