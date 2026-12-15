@@ -1123,6 +1123,13 @@ route("POST","/admin/groups/reports/(\\d+)/resolve",async c=>{adm(c);const b=awa
 route("POST","/admin/groups/config",async c=>{adm(c);const b=await body(c.req),cur=await grCfg(c),n=Math.floor(+b.maxPerUser),cfg={allowCreate:b.allowCreate===undefined?cur.allowCreate:b.allowCreate?1:0,allowPrivate:b.allowPrivate===undefined?cur.allowPrivate:b.allowPrivate?1:0,maxPerUser:Number.isFinite(n)&&n>=1&&n<=50?n:cur.maxPerUser};
   await q(c,"INSERT INTO app_settings(key,value) VALUES('groups_cfg',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",JSON.stringify(cfg)).run();await dsLog(c,"group.config",JSON.stringify(cfg));return J(cfg)});
 
+// ---- Android app link (Digital Asset Links), Admin only ----
+const alOk=v=>Array.isArray(v)&&v.length>0&&v.length<=10&&v.every(x=>x&&Array.isArray(x.relation)&&x.relation.length&&x.target&&x.target.namespace==="android_app"&&typeof x.target.package_name==="string"&&/^[A-Za-z][\w]*(\.[A-Za-z][\w]*)+$/.test(x.target.package_name)&&Array.isArray(x.target.sha256_cert_fingerprints)&&x.target.sha256_cert_fingerprints.length>0&&x.target.sha256_cert_fingerprints.every(f=>/^([0-9A-F]{2}:){31}[0-9A-F]{2}$/i.test(f)));
+route("GET","/admin/app",async c=>{adm(c);const r=await q(c,"SELECT value FROM app_settings WHERE key='assetlinks'").first();let pk=[];try{pk=[...new Set(JSON.parse((r&&r.value)||"[]").map(x=>x.target.package_name))]}catch(e){}return J({links:r?r.value:null,packages:pk})});
+route("POST","/admin/app/assetlinks",async c=>{adm(c);const b=await body(c.req),t=String(b.json||"").trim();if(t.length>6000)return J({error:"That text is too long"},400);let v;try{v=JSON.parse(t)}catch(e){return J({error:"That is not valid JSON. Paste the whole assetlinks.json text from PWABuilder."},400)}
+  if(!alOk(v))return J({error:"This does not look like an Android assetlinks.json (it needs the package name and the SHA-256 fingerprint)."},400);
+  await q(c,"INSERT INTO app_settings(key,value) VALUES('assetlinks',?) ON CONFLICT(key) DO UPDATE SET value=excluded.value",JSON.stringify(v,null,2)).run();await dsLog(c,"app.assetlinks.save",v.map(x=>x.target.package_name).join(","));return J({ok:true})});
+route("DELETE","/admin/app/assetlinks",async c=>{adm(c);await q(c,"DELETE FROM app_settings WHERE key='assetlinks'").run();await dsLog(c,"app.assetlinks.delete","");return J({ok:true})});
 route("GET","/ws",async c=>{const u=need(c);if(c.req.headers.get("Upgrade")!=="websocket")return J({error:"Expected WebSocket"},426);
   return hub(c.env).fetch(new Request("https://hub/ws?u="+encodeURIComponent(u.id),c.req))});
 
@@ -1147,6 +1154,9 @@ async function health(env){const out={database:false,pictures_bucket:!!bucket(en
 export default{
   async fetch(req,env){
     const url=new URL(req.url);
+    if(url.pathname==="/.well-known/assetlinks.json"){ // connects the Android app to this website (set by the Admin)
+      try{await ensureReady(env);const r=await env.DB.prepare("SELECT value FROM app_settings WHERE key='assetlinks'").first();if(r)return new Response(r.value,{headers:{"Content-Type":"application/json","Cache-Control":"public, max-age=300","Access-Control-Allow-Origin":"*"}})}catch(e){console.error(e)}
+      return new Response("Not found",{status:404})}
     if(!url.pathname.startsWith("/api/"))return env.ASSETS.fetch(req);
     if(!["GET","HEAD"].includes(req.method)){const o=req.headers.get("Origin");if(o&&o!==url.origin)return J({error:"Bad origin"},403)}
     if(url.pathname==="/api/health")return health(env);
