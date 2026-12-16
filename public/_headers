@@ -1,0 +1,21 @@
+# Headers for the app files (Cloudflare reads this file; it is not shown to visitors).
+# CORS lets PWABuilder and other tools read the icons and the manifest.
+/icons/*
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=86400
+
+/favicon.ico
+  Access-Control-Allow-Origin: *
+  Cache-Control: public, max-age=86400
+
+/manifest.webmanifest
+  Access-Control-Allow-Origin: *
+  Content-Type: application/manifest+json
+  Cache-Control: public, max-age=3600
+
+/sw.js
+  Cache-Control: no-cache
+  Service-Worker-Allowed: /
+
+/offline.html
+  Cache-Control: no-cache
